@@ -88,6 +88,9 @@ class LiveAccountService:
                     'balance': clean(casa.get('Balance')),
                     'currency': clean(casa.get('Currency')),
                 }
+                if enrich:
+                    from .supplements import apply
+                    record = apply(record)
                 record.update(completeness(record))
             if len(self.cache) >= 128:
                 self.cache.clear()

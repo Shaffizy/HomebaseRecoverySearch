@@ -41,6 +41,11 @@ async function showDetails(record) {
     details.replaceChildren();
     completenessNote.hidden = !contact.isIncomplete;
     completenessNote.textContent = `Incomplete information. Missing: ${contact.missingFields.join(', ')}.`;
+    if (contact.supplementNote) {
+      const note = document.createElement('p');
+      note.textContent = contact.supplementNote;
+      details.append(note);
+    }
     for (const [label, value] of [
       ['Account number', contact.account], ['Customer code', contact.customerCode],
       ['Account product', contact.productName], ['Account balance', contact.balance],

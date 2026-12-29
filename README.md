@@ -8,7 +8,7 @@ contact details. The application opens with a paginated live account table.
 
 - Live exact account lookup through the Python backend; no API key in the browser.
 - The opening table reads /api/fintrak/accounts with server-side pagination (25
-  accounts per page). Clear restores the live list. No spreadsheet data is used.
+  accounts per page). Clear restores the live list. Spreadsheet rows never populate the list.
 - Details also read the repaired CASA customer-account endpoint, matching both
   account number and customer code, to show account product, balance and currency.
   Account balance is not labelled as an outstanding loan amount.
@@ -16,7 +16,8 @@ contact details. The application opens with a paginated live account table.
 - Search as you type, loading/no-match/error states, and missing-information warnings.
 - Borrower comments on a separate page, with saved dates/times shown in Lagos time.
 - Sidebar comments navigation and a detail popup that closes on outside clicks.
-- API-only mode by default. Spreadsheet records are disabled and not shipped.
+- API account list by default. An optional private Excel contact supplement fills
+  missing contact details only; spreadsheet records and contact files are not shipped.
 
 The API does not supply a verified debt status: live results show Not provided.
 The account-list endpoint supplies names and account/customer identifiers; it does
@@ -28,8 +29,7 @@ are stored locally and are not sent to the bank API.
 
 Python 3.12, HTML/CSS/JavaScript and a private SQLite activity database. Local
 preview uses the standard-library server; the prepared office deployment uses
-Waitress behind IIS with Windows Authentication. openpyxl is used only by the retained optional spreadsheet
-importer. The optional MSSQL adapter is not required for the current API workflow.
+Waitress behind IIS with Windows Authentication. openpyxl is used by the optional private spreadsheet contact importer. The optional MSSQL adapter is not required for the current API workflow.
 
 ## Run locally or preview on the company server
 
@@ -149,3 +149,52 @@ passed for the opening live table, page 2, exact account lookup, CASA details an
 Clear restoring page 1. Unnamed rows are omitted; totals and pagination reflect
 the upstream account total, so a page may contain fewer visible rows. Names are
 not used as identifiers. Only approved list fields reach the browser.
+
+## Fill missing contact details from Excel
+
+API values take precedence. Optional private/contact-supplements.json fills only
+blank home/mobile phone, email, residence and employer fields. It never changes
+account identifiers, financial values or status, and never writes to the bank API.
+The UI labels supplemented details as matched by full name and requiring verification.
+Names are matched by case-insensitive full text with whitespace normalized; no fuzzy
+matching, reordered words or punctuation stripping. A name must appear once in the
+Excel import and correspond to one distinct API customer code. Multiple accounts
+for the same code are permitted. Duplicate/ambiguous names are excluded. Saved
+supplements are keyed by customer code and also require the current API name to
+match. Name-based linkage is not independently verified identity; confirm contact
+information before using it. The supplement file remains private and ignored by Git.
+
+With the private API configuration already on the server, generate from the original
+approved workbook (the command requires its actual path):
+
+```powershell
+.\.venv\Scripts\python.exe -m backend.supplements --workbook 'C:\ApprovedData\customer info.xlsx'
+```
+
+Alternatively reuse this project's retained prior import:
+
+```powershell
+.\.venv\Scripts\python.exe -m backend.supplements --database private/recovery.sqlite3
+```
+
+Only run the database option if that private import exists on that server. A fresh
+Git checkout contains neither the workbook, import database nor supplement file.
+Transfer the generated private/contact-supplements.json through the approved private
+channel to the same relative location on the server. Restart the background task
+(or local preview) to clear cached details. Do not upload customer data to GitHub.
+Re-run matching after importing a newer workbook or material API name/code changes.
+A failed API pagination check cancels generation without replacing the old file.
+
+Verification: the retained 4,344-row import produced 1,211 customer supplements,
+with 8 ambiguous-name groups skipped. The original workbook was unavailable at its
+previous Downloads path, so no workbook was modified. Server setup previously
+stopped at empty mandatory parameters; no office site/task was installed by that
+failed call. Run deploy/Get-OfficeHostingInfo.ps1 to inspect existing IIS bindings,
+certificates, features and network settings before supplying actual deployment values.
+
+Supplement verification: 35 tests discovered, 33 passed, two optional checks skipped.
+Tests cover duplicate names, multiple accounts for one code, changed names/codes,
+API-value preservation, allowed fields and incomplete pagination. In 15 live matched
+customer samples the API already supplied the Excel contact fields, so none were
+overwritten. The diagnostic PowerShell script passed syntax validation; actual
+HMB-APPSVR prerequisites and hosting remain unverified.

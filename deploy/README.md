@@ -177,3 +177,25 @@ starts with no saved comments. All officer PCs use the server's one activity DB.
 References: [Waitress usage](https://docs.pylonsproject.org/projects/waitress/en/stable/usage.html),
 [Windows background task principals](https://learn.microsoft.com/powershell/module/scheduledtasks/new-scheduledtaskprincipal),
 [IIS authorization rules](https://learn.microsoft.com/en-us/iis/configuration/system.webserver/security/authorization/add).
+
+## If the installer rejected an empty PublicUrl
+
+Pressing Enter at every Read-Host prompt supplies empty strings. That call stops
+before installation. Obtain the actual values; do not rerun with blanks. To inspect
+existing server settings without changing them, run in Administrator PowerShell:
+
+```powershell
+Set-Location C:\Apps\HomebaseRecoverySearch
+git pull --ff-only origin main
+.\deploy\Get-OfficeHostingInfo.ps1
+```
+
+The output lists candidates, not approved selections. Confirm the new app hostname
+and DNS, certificate coverage/trust, officer security group and permitted office
+subnet. A certificate or hostname used by another site may not cover this new app.
+Domain membership alone does not supply these choices. If no suitable certificate,
+group or DNS entry exists, IT must provision them before the installer can complete.
+
+Optional contact supplementation: transfer private/contact-supplements.json privately
+or generate it from the approved workbook as documented in the main README. It is
+not on GitHub. Never replace the live account list with the spreadsheet database.
