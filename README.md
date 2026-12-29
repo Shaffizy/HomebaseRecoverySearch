@@ -1,10 +1,11 @@
 # Homebase Recovery Search
 
-Current workflow: use the saved Excel contact import while the API data is being
-completed. The application opens with 4,340 visible imported records, searches names as
-you type, shows contact details and missing-information flags, and saves comments
-locally. No FinTrak calls or API key are needed in Excel mode. The imported sheet
-has no account numbers, so use name search for now. API mode is retained for later.
+Current workflow: the table uses the API account list. Search by name or account
+number using a private index of API account identifiers; customer/CASA details
+load only after View details is clicked. No background detail prefetch runs.
+Status is hidden. Inside View details, negative account balances tint the dialog
+red, zero/positive balances tint it green, and missing/invalid balances stay neutral.
+The Excel import remains available as an alternative mode.
 
 ## Retained API capabilities (optional mode)
 
@@ -487,3 +488,67 @@ contact-import transfer plus Enable-ExcelMode.ps1; no company-server data source
 has been changed remotely.
 
 Latest UI change: removed the Status table column and Debt status row from View details at the user's request. Contact completeness flags remain. JavaScript syntax passed; browser verification confirmed Borrower, Account number and Actions headers with three cells per row. This static frontend update needs a git pull and browser refresh on the server; no task restart is required.
+
+## Current setup: API table, searchable identifiers, details only on click
+
+The user selected API account-list rows for the table and CASA/account lookup when
+View details is clicked, keeping name/account search. All background detail queue
+code is removed. Table pagination calls only /accounts, with the existing page
+cache. Search uses private/account-directory.sqlite3, a snapshot containing only
+API account number, customer code, name and normalized search text; it never uses
+Excel records or fetches customer details while typing. Matching supports all name
+parts at word starts, case/accents/spacing, account prefixes, exact-account ranking
+and pagination. Clear restores the live account table.
+
+The bank API has no documented name-search parameter. Prepare its private search
+index once when enabling this mode. In Administrator PowerShell on HMB-APPSVR:
+
+```powershell
+Set-Location C:\Apps\HomebaseRecoverySearch
+git pull --ff-only origin main
+.\deploy\Enable-ApiMode.ps1
+```
+
+The script downloads account-identifier pages only, builds the index atomically,
+selects API mode and restarts the existing task. It requires the approved API key
+already saved privately; if FinTrak rejects it or rate-limits the refresh, the script
+stops before changing data source. Resolve the key with IT rather than publishing
+it. At the observed size, the one-time index refresh needs 53 requests of 100 rows.
+Do not rerun this refresh on every browser load. For normal later code updates,
+pull and restart the task without rebuilding the index. Refresh it manually with
+`.\.venv\Scripts\python.exe -m backend.account_directory` when account names or
+identifiers change. A failed refresh preserves the previous complete snapshot.
+Names/accounts added since the snapshot will not appear in search until refreshed.
+The table itself still uses current API pages.
+
+The API reported 5,260 raw rows. Three identical joined duplicate rows were
+collapsed in the search index. Five account numbers had conflicting customer
+identity/name rows; they are stored in a private review table and excluded from
+search, leaving 5,246 unambiguous searchable accounts. In live table pages those
+known conflicts display a warning and disable View details. Same-page conflicts
+are also detected without the index. Identical duplicate rows within an API page
+are shown once, so upstream totals can exceed visible unique account counts.
+The detail request includes the selected customer code and returns HTTP 409 if
+that code no longer matches. Comment loading begins only after identity validation.
+
+View details uses identity-matched accountLookup, customer, summary and CASA
+responses, then optional Excel contact supplements. The cached returned balance
+controls only the detail dialog: negative is red; zero/positive is green. A missing,
+invalid or placeholder balance stays neutral, including when opening the next
+record after a coloured one. Decimal sign handling preserves zero and rejects NaN,
+Infinity, currency-labelled and malformed number strings. This is a per-account
+balance-sign display following the user's rule, not a new verified all-loan status
+or an aggregate judgement across a customer's other accounts. No status column
+or debt-status text is restored.
+
+Verification: 54 tests discovered, 52 passed and two optional checks skipped.
+Tests cover table loading without background threads/details, private API-only
+name/account search, pagination, failed refresh preservation, duplicate/conflict
+handling, selected-code checks, and negative/zero/positive/missing balance tones.
+JavaScript and PowerShell syntax passed. Live refresh completed with the counts
+above. The API table returned 25 rows while detail lookup was deliberately blocked
+by a test assertion. Browser checks passed for API list, name search, account-number
+search, Clear, hidden status and a green zero-balance detail dialog. Negative and
+unknown tones were tested with fictional values, not by scanning customer balances.
+Local preview is in API mode. Company-server activation still requires the commands
+above with its valid API key; the new setup was not run remotely.

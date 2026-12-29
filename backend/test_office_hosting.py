@@ -35,8 +35,8 @@ class OfficeHostingTests(unittest.TestCase):
             self.assertEqual(tree.find('.//authorization')[1].get('roles'),'EXAMPLE\\RecoveryOfficers')
             self.assertEqual(tree.find('.//authorization')[2].get('accessType'),'Deny')
 
-    def request(self,path='/',method='GET',headers=None,body=b'',peer='127.0.0.1',policy=None):
-        env={'REQUEST_METHOD':method,'PATH_INFO':path,'QUERY_STRING':'','REMOTE_ADDR':peer,'wsgi.input':io.BytesIO(body),'HTTP_HOST':'127.0.0.1:8013'}
+    def request(self,path='/',method='GET',headers=None,body=b'',peer='127.0.0.1',policy=None,query=''):
+        env={'REQUEST_METHOD':method,'PATH_INFO':path,'QUERY_STRING':query,'REMOTE_ADDR':peer,'wsgi.input':io.BytesIO(body),'HTTP_HOST':'127.0.0.1:8013'}
         for key,value in (headers or {}).items(): env['HTTP_'+key.upper().replace('-','_')]=value
         if body: env.update(CONTENT_TYPE='application/json',CONTENT_LENGTH=str(len(body)))
         result={}
@@ -46,6 +46,16 @@ class OfficeHostingTests(unittest.TestCase):
 
     def authorized(self,**extra):
         return {'X-Recovery-Proxy-Key':SECRET,'X-Recovery-User':'EXAMPLE\\Officer',**extra}
+
+    def test_selected_customer_code_must_match_account_details(self):
+        from unittest.mock import Mock,patch
+        repository=Mock()
+        repository.get.return_value={'id':'ft-0000000123','customerCode':'EXPECTED','name':'Fictional'}
+        with patch('backend.server.get_repository',return_value=repository):
+            wrong=self.request('/api/borrowers/ft-0000000123',headers=self.authorized(),query='customerCode=OTHER')
+            self.assertEqual(wrong['status'],409)
+            right=self.request('/api/borrowers/ft-0000000123',headers=self.authorized(),query='customerCode=EXPECTED')
+            self.assertEqual(right['status'],200)
 
     def test_office_denies_direct_spoofed_or_missing_auth(self):
         for headers in ({}, {'X-Recovery-User':'EXAMPLE\\Officer'}, {'X-Recovery-Proxy-Key':'wrong','X-Recovery-User':'EXAMPLE\\Officer'}):

@@ -1,5 +1,12 @@
 # Office hosting on Windows Server
 
+**Latest data choice:** API account table, name/account search and customer/CASA
+details only after View details is clicked. On the installed server, pull main
+and run `deploy/Enable-ApiMode.ps1` once to prepare the private identifier search
+index and restart the task. It needs a valid private API key; failed refreshes
+preserve the previous source. No IIS reinstall is needed. Status remains hidden;
+detail background colour follows the selected account balance sign.
+
 **Current data source:** Excel import while bank API information is completed.
 Transfer the private recovery.sqlite3 contact import into the server private folder,
 pull main and run `deploy/Enable-ExcelMode.ps1`. This switches data and restarts

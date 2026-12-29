@@ -25,6 +25,7 @@ async function readJson(url, signal) {
 }
 
 async function showDetails(record) {
+  dialog.classList.remove('balance-negative', 'balance-nonnegative');
   detailController?.abort();
   const controller = new AbortController();
   detailController = controller;
@@ -36,11 +37,17 @@ async function showDetails(record) {
   completenessNote.hidden = true;
   document.querySelector('#borrower-navigation').hidden = false;
   document.querySelector('#sidebar-comments').href = `/borrowers/${encodeURIComponent(record.id)}/comments`;
-  openActivity(record.id);
+  document.querySelector('#open-history').hidden = true;
   dialog.showModal();
   try {
-    const contact = await readJson(`/api/borrowers/${encodeURIComponent(record.id)}`, controller.signal);
+    const expected = record.customerCode ? `?customerCode=${encodeURIComponent(record.customerCode)}` : '';
+    const contact = await readJson(`/api/borrowers/${encodeURIComponent(record.id)}${expected}`, controller.signal);
     if (controller.signal.aborted) return;
+    document.querySelector('#record-title').textContent = contact.name || record.name;
+    document.querySelector('#open-history').hidden = false;
+    openActivity(record.id);
+    if (contact.balanceTone === 'negative') dialog.classList.add('balance-negative');
+    if (contact.balanceTone === 'nonnegative') dialog.classList.add('balance-nonnegative');
     details.replaceChildren();
     completenessNote.hidden = !contact.isIncomplete;
     completenessNote.textContent = `Incomplete information. Missing: ${contact.missingFields.join(', ')}.`;
@@ -81,12 +88,13 @@ async function showDetails(record) {
 
 function renderResults(data) {
   const live = data.source === 'fintrak';
-  document.querySelector('label[for="search"]').textContent = live ? 'Account number' : 'Name or account number';
-  search.placeholder = live ? 'Enter the full account number' : 'Enter a borrower name or account number';
-  search.setAttribute('inputmode', live ? 'numeric' : 'search');
-  document.querySelector('#search-description').textContent = live ? 'Find live customer details using the full account number.' : 'Find borrower contact details by name or account number.';
+  const namesAllowed = !live || data.searchByName;
+  document.querySelector('label[for="search"]').textContent = namesAllowed ? 'Name or account number' : 'Account number';
+  search.placeholder = namesAllowed ? 'Enter a borrower name or account number' : 'Enter the full account number';
+  search.setAttribute('inputmode', namesAllowed ? 'search' : 'numeric');
+  document.querySelector('#search-description').textContent = namesAllowed ? 'Find borrower contact details by name or account number.' : 'Find live customer details using the full account number.';
   records.replaceChildren();
-  const noun = data.mode === 'listing' ? 'account' : live ? 'customer' : 'borrower';
+  const noun = live ? 'account' : 'borrower';
   count.textContent = data.prompt ? '' : `${data.total.toLocaleString()} ${noun}${data.total === 1 ? '' : 's'} found`;
   emptyState.querySelector('h3').textContent = data.prompt || (live ? 'No matching account' : 'No matching borrower');
   emptyState.querySelector('p').textContent = data.message || (live ? 'Check the full account number, including all leading zeros.' : 'Try fewer name parts or check the spelling.');
@@ -115,6 +123,7 @@ function renderResults(data) {
     view.type = 'button';
     view.className = 'record-link';
     view.textContent = 'View details';
+    view.disabled = Boolean(record.viewDisabled);
     view.setAttribute('aria-label', `View ${record.name || 'unnamed borrower'}`);
     view.addEventListener('click', () => showDetails(record));
     actionCell.append(view);
@@ -142,7 +151,7 @@ async function loadPage(page = 1) {
     if (controller.signal.aborted) return;
     currentPage = data.page;
     renderResults(data);
-    message.textContent = data.mode === 'listing' && data.message ? data.message : data.source === 'fintrak' && !data.prompt ? (data.mode === 'listing' ? 'Live accounts' : 'Live account lookup') : '';
+    message.textContent = data.mode === 'listing' && data.message ? data.message : data.source === 'fintrak' && !data.prompt ? (data.mode === 'listing' ? 'Live accounts' : data.searchByName ? 'Account search results' : 'Live account lookup') : '';
   } catch (error) {
     if (error.name !== 'AbortError') message.textContent = error.message === 'Request failed' ? 'Unable to load borrowers. Check the connection and press Search to retry.' : error.message;
   } finally {

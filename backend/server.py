@@ -68,6 +68,9 @@ class Handler(BaseHTTPRequestHandler):
             match = re.fullmatch(r'/api/borrowers/([a-zA-Z0-9-]{1,64})', parsed.path)
             if match:
                 record = get_repository().get(match[1])
+                expected = parse_qs(parsed.query).get('customerCode',[''])[0]
+                if record and expected and record.get('customerCode') != expected:
+                    return self.send_body(409, {'error':'The customer attached to this account has changed. Refresh the account list.'})
                 return self.send_body(200, record) if record else self.send_body(404, {'error': 'Borrower not found.'})
         except FintrakRateLimit as error:
             return self.send_body(503, {'error':str(error),'retryAfter':error.retry_after})

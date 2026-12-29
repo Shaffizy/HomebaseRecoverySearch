@@ -2,9 +2,10 @@
 import re
 import threading
 import time
-import queue
-from .fintrak import configured_client, FintrakError, FintrakRateLimit
+from decimal import Decimal, InvalidOperation
+from .fintrak import configured_client, FintrakError
 from .repository import completeness
+from .account_directory import PATH as DIRECTORY_PATH, search as search_directory
 
 
 def clean(value):
@@ -12,6 +13,17 @@ def clean(value):
         return ''
     value = str(value).strip()
     return '' if value.casefold() in ('null','not supplied','not provided','n/a') else value
+
+
+def balance_tone(value):
+    value = clean(value)
+    if not re.fullmatch(r'[+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?',value):
+        return 'unknown'
+    try:
+        amount=Decimal(value.replace(',',''))
+        return 'negative' if amount < 0 else 'nonnegative'
+    except InvalidOperation:
+        return 'unknown'
 
 
 def merge_api_fields(customer, account, casa, summary=None):
@@ -38,11 +50,12 @@ def merge_api_fields(customer, account, casa, summary=None):
         merged[key] = clean(casa.get(field)) or clean(account.get(field))
         if merged[key]: sources[key] = 'CASA API' if clean(casa.get(field)) else 'Account lookup API'
     merged['apiFieldSources'] = sources
+    merged['balanceTone'] = balance_tone(merged['balance'])
     return merged
 
 
 class LiveAccountService:
-    def __init__(self, client_factory=configured_client, prefetch=True):
+    def __init__(self, client_factory=configured_client):
         self.client_factory = client_factory
         self.cache = {}
         self.lock = threading.RLock()
@@ -52,41 +65,6 @@ class LiveAccountService:
         self.customer_locks = [threading.RLock() for _ in range(32)]
         self.customer_cache = {}
         self.page_cache = {}
-        self.prefetch = prefetch
-        self.pending = set()
-        self.queue = queue.Queue(maxsize=128)
-        self.worker = None
-
-    def queue_details(self, account):
-        if not self.prefetch:
-            return
-        with self.lock:
-            if account in self.pending or self.queue.full():
-                return
-            self.pending.add(account)
-            self.queue.put_nowait(account)
-            if self.worker is None:
-                self.worker = threading.Thread(target=self.prefetch_loop,daemon=True,name='account-details')
-                self.worker.start()
-
-    def prefetch_loop(self):
-        while True:
-            account = self.queue.get()
-            try:
-                self.lookup(account,enrich=True)
-            except FintrakRateLimit as error:
-                # This wait is in a daemon worker, never in a browser request.
-                threading.Event().wait(error.retry_after)
-            except (FintrakError,ValueError):
-                pass
-            finally:
-                with self.lock:
-                    self.pending.discard(account)
-                self.queue.task_done()
-            # At most four upstream calls per account, spaced to reserve API
-            # capacity for interactive searches and page navigation.
-            threading.Event().wait(16)
-
     def customer_rows(self, client, method, code):
         key = (method,code)
         with self.customer_locks[hash(code) % len(self.customer_locks)]:
@@ -124,19 +102,26 @@ class LiveAccountService:
                     raise
                 payload, stale = saved[1], True
         items = []
-        seen = set()
+        seen = {}
+        conflicts = set()
         for row in payload['data']:
             name = clean(row.get('customerName'))
             account = row.get('accountNumber')
             code = clean(row.get('customerCode'))
             if not name:
                 continue
-            if not isinstance(account, str) or not re.fullmatch(r'[0-9]{1,50}', account) or not code or len(code) > 50 or account in seen:
+            if not isinstance(account, str) or not re.fullmatch(r'[0-9]{1,50}', account) or not code or len(code) > 50:
                 raise FintrakError('FinTrak returned an invalid or duplicate account identifier.')
-            seen.add(account)
+            if account in seen:
+                if seen[account] == (code,name): continue
+                conflicts.add(account)
+            seen[account] = (code,name)
             items.append({'id':'ft-'+account,'source':'fintrak','name':name,
                           'account':account,'customerCode':code,'status':'Not provided'})
         for item in items:
+            if item['account'] in conflicts:
+                item['viewDisabled'] = True
+                item['detailWarning'] = 'This account has conflicting customer identities. IT review is required.'
             with self.lock:
                 cached = self.cache.get((item['account'],True))
             detail = cached[1] if cached and cached[0] > time.monotonic() else None
@@ -145,7 +130,6 @@ class LiveAccountService:
                 item['detailsChecked'] = True
             else:
                 item['detailsChecked'] = False
-                self.queue_details(item['account'])
         return {'items':items,'total':payload['totalCount'],'page':page,
                 'pageSize':page_size,'source':'fintrak','mode':'listing',
                 'message':'Showing a previously loaded account page while the bank API is unavailable.' if stale else ''}
@@ -217,13 +201,27 @@ SERVICE = LiveAccountService()
 
 
 class AccountLookupRepository:
-    def __init__(self, local=None, service=SERVICE):
+    def __init__(self, local=None, service=SERVICE, directory_path=DIRECTORY_PATH):
         self.local = local
         self.service = service
+        self.directory_path = directory_path
 
     def search(self, query, page, page_size):
         if not query.strip() and self.local is None:
-            return self.service.listing(page, page_size)
+            result = self.service.listing(page, page_size)
+            result['searchByName'] = self.directory_path is not None and self.directory_path.exists()
+            if result['searchByName']:
+                from .account_directory import ambiguous_accounts
+                conflicts = ambiguous_accounts(self.directory_path)
+                for item in result['items']:
+                    if item['account'] in conflicts:
+                        item['viewDisabled'] = True
+                        item['detailWarning'] = 'This account has conflicting customer identities. IT review is required.'
+            return result
+        if query.strip() and self.local is None and self.directory_path is not None:
+            result = search_directory(query,page,page_size,self.directory_path)
+            if result is not None:
+                return result
         account = re.sub(r'[\s-]', '', query)
         if account and re.fullmatch(r'[0-9]+', account):
             if len(account) > 50:

@@ -473,6 +473,16 @@ button:disabled {
 }
 
 /* Contact completeness flags */
+dialog.balance-negative {
+  background: #fff1f2;
+  border-left: 6px solid #dc2626;
+}
+
+dialog.balance-nonnegative {
+  background: #f0fdf4;
+  border-left: 6px solid #15803d;
+}
+
 .status-incomplete {
   background: #fff3cd;
   color: #784b00;

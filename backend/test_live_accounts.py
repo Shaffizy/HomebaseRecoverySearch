@@ -1,5 +1,5 @@
 import unittest
-from .live_accounts import LiveAccountService,AccountLookupRepository,merge_api_fields
+from .live_accounts import LiveAccountService,AccountLookupRepository,merge_api_fields,balance_tone
 from .fintrak import FintrakError
 from .activity import identity
 
@@ -17,6 +17,14 @@ class FakeLocal:
     def get(self,id): return {'id':id}
 
 class LiveAccountTests(unittest.TestCase):
+    def test_balance_colour_uses_sign_and_leaves_unknown_neutral(self):
+        for value in ('-1','-0.01','-1,234.56'):
+            self.assertEqual(balance_tone(value),'negative')
+        for value in (0,'0.00','123.45','1,234.56','-0.00'):
+            self.assertEqual(balance_tone(value),'nonnegative')
+        for value in (None,'','NULL','N/A','NaN','Infinity','1,2','NGN -100'):
+            self.assertEqual(balance_tone(value),'unknown')
+
     def test_missing_fields_merge_across_all_matched_api_sources(self):
         result=merge_api_fields(
             {'CMphone':'N/A','CHPhone':' customer home ','CNOEmployer':'Employer','CTID':'never expose'},
@@ -41,7 +49,7 @@ class LiveAccountTests(unittest.TestCase):
         self.assertEqual(result['workPhone'],'work phone')
 
     def setUp(self):
-        self.client=FakeClient(); self.service=LiveAccountService(lambda:self.client,prefetch=False); self.repo=AccountLookupRepository(FakeLocal(),self.service)
+        self.client=FakeClient(); self.service=LiveAccountService(lambda:self.client); self.repo=AccountLookupRepository(FakeLocal(),self.service)
     def test_account_search_preserves_zeros_and_excludes_private_fields(self):
         data=self.repo.search('0000000123',1,25)
         self.assertEqual(self.client.calls,['0000000123'])
@@ -109,15 +117,12 @@ class LiveAccountTests(unittest.TestCase):
         self.assertEqual(fallback['items'],original['items'])
         self.assertIn('previously loaded',fallback['message'])
 
-    def test_background_queue_is_deduplicated_and_bounded(self):
+    def test_listing_never_starts_background_detail_requests(self):
         from unittest.mock import patch
-        service=LiveAccountService(lambda:self.client)
-        with patch('threading.Thread.start'):
-            for _ in range(2):
-                for number in range(200): service.queue_details(str(number))
-        self.assertEqual(service.queue.qsize(),128)
-        self.assertEqual(len(service.pending),128)
-        self.assertEqual(self.client.calls,[])
+        self.client.account_lookup=lambda account: (_ for _ in ()).throw(AssertionError('No details on table load'))
+        with patch('threading.Thread.start') as start:
+            self.assertEqual(len(self.service.listing(1,25)['items']),1)
+            start.assert_not_called()
     def test_no_result_does_not_fallback_to_local_or_drop_zeros(self):
         self.assertEqual(self.repo.search('123',1,25)['total'],0)
         self.assertEqual(self.repo.search('Fictional',1,25)['source'],'local')
@@ -139,7 +144,7 @@ class LiveAccountTests(unittest.TestCase):
         self.assertNotEqual(identity(a),identity(a|{'source':'spreadsheet'}))
 
     def test_api_only_lists_live_accounts_but_has_no_imported_name_search_or_old_details(self):
-        repo=AccountLookupRepository(service=self.service)
+        repo=AccountLookupRepository(service=self.service,directory_path=None)
         listing=repo.search('',2,25)
         self.assertEqual(listing['page'],2)
         self.assertEqual(listing['total'],51)
