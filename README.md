@@ -1,10 +1,12 @@
 # Homebase Recovery Search
 
-Account-number lookup for Homebase recovery officers, using the approved FinTrak
-read API. Enter the full account number, including leading zeros, to view customer
-contact details. The application opens with a paginated live account table.
+Current workflow: use the saved Excel contact import while the API data is being
+completed. The application opens with 4,340 visible imported records, searches names as
+you type, shows contact details and missing-information flags, and saves comments
+locally. No FinTrak calls or API key are needed in Excel mode. The imported sheet
+has no account numbers, so use name search for now. API mode is retained for later.
 
-## Implemented
+## Retained API capabilities (optional mode)
 
 - Live exact account lookup through the Python backend; no API key in the browser.
 - The opening table reads /api/fintrak/accounts with server-side pagination (25
@@ -402,3 +404,84 @@ before stopping the site or modifying files. The failed onsite run left Recovery
 Search stopped; pulling this correction and rerunning Enable-NetworkAccess.ps1
 continues the conversion without reinstalling or changing the API/proxy secret.
 PowerShell syntax validation passed; actual IIS execution remains an onsite check.
+
+## Current Excel mode setup
+
+The supplied workbook is no longer at its former Downloads path; the existing
+private/recovery.sqlite3 import from that workbook remains available. No new
+workbook was created or modified. The import has 4,344 records and no account
+numbers. Table pagination, name search, contact details, In debt labels,
+missing-information flags and Excel-record comments use the local SQLite adapter.
+API-specific product/balance/currency fields are not shown for Excel records.
+
+Transfer private/recovery.sqlite3 through the approved private channel to
+C:\Apps\HomebaseRecoverySearch\private\recovery.sqlite3 on HMB-APPSVR. It contains
+customer data and is deliberately excluded from GitHub. It is the contact import,
+not private/activity.sqlite3: do not replace the server's comment database.
+Then in Administrator PowerShell:
+
+```powershell
+Set-Location C:\Apps\HomebaseRecoverySearch
+git pull --ff-only origin main
+.\deploy\Enable-ExcelMode.ps1
+```
+
+The script validates the import read-only before selecting it in the ignored
+private/data-source.json and restarting the existing startup task. The source file
+is authoritative over RECOVERY_SOURCE environment settings. SQLite mode never wraps
+the local repository with live lookups, even if RECOVERY_LIVE_ACCOUNTS=1 remains in
+the environment. Office startup no longer forces API mode. Restart stops any old
+API-prefetch daemon. Existing IIS/network access settings, API credentials and
+private/activity.sqlite3 remain unchanged. Keep the server's comment DB backed up.
+API-customer comments remain saved under their existing customer-code identities;
+they are not automatically linked to imported names. Existing Excel-record comment
+identities remain unchanged. Fields absent in the import still show Not supplied.
+
+For local preview, select the same source then restart python -m backend.server:
+
+```powershell
+python -m backend.data_source sqlite
+```
+
+When API information is ready, select api with the same module and restart the
+startup task. This retains both data sources and comments without rebuilding IIS.
+
+Verification: 47 tests discovered, 45 passed and two optional checks skipped.
+Source-selection tests cover private config priority, preserving comments,
+validation-before-switch and preventing implicit API wrapping. JavaScript and
+PowerShell syntax checks passed. An HTTP/WSGI list returned 25 of 4,344 spreadsheet
+records with zero API factory calls. Browser checks confirmed name search, contact
+details, missing flags, In debt status and Clear restoring the imported table.
+Next onsite step: privately transfer the import, pull main, run Enable-ExcelMode.ps1
+and verify on a second office computer. The development preview is already in
+Excel mode; the company server has not been switched remotely.
+
+## Excel cleanup and debt-status correction (latest)
+
+Four user-identified address entries in the borrower-name column are now excluded
+from results, totals, search and direct detail access. The underlying 4,344 imported
+rows remain intact; the private borrower_exclusions table records ID, original name
+and reason for review. Matching the saved name as well as ID prevents an exclusion
+from silently applying to a different person after a future row-based reimport.
+There are 4,340 visible records. Exclusions travel with the privately transferred
+recovery.sqlite3; no customer names/IDs or exclusion list are committed to GitHub.
+
+The earlier fixed In debt label is removed from local records. Excel contact data
+has no verified loan balance or debt status, so the current label is Not verified
+with a neutral style. View details shows the same status. All five documented
+FinTrak GET endpoints were checked: customer record, customer summary, CASA,
+accountLookup and account listing. None documents a loan/arrears/outstanding-debt
+endpoint. CASA contains savings accounts; its Balance field is not treated as
+verified loan debt. Automatic In debt / No debt matching remains unfinished until
+IT provides a loan-outstanding field/endpoint, confirms its meaning and supplies
+reliable account/customer identifiers for matching the Excel records. Name-only
+contact supplements are not used to make debt classifications.
+
+Latest verification: 49 tests discovered, 47 passed and two optional checks skipped.
+Additional tests cover reversible exclusions across count/search/detail queries,
+name-change safeguards and preventing imported contacts from implying debt.
+Local backend returns 4,340 visible borrowers with Not verified statuses. Previous
+browser checks verified Excel list/name search/details; final browser verification after restarting confirmed 4,340 records and neutral
+Not verified statuses on all 25 visible rows. Next onsite step remains the private
+contact-import transfer plus Enable-ExcelMode.ps1; no company-server data source
+has been changed remotely.

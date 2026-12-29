@@ -1,5 +1,11 @@
 # Office hosting on Windows Server
 
+**Current data source:** Excel import while bank API information is completed.
+Transfer the private recovery.sqlite3 contact import into the server private folder,
+pull main and run `deploy/Enable-ExcelMode.ps1`. This switches data and restarts
+the existing task; it does not reinstall IIS or change network access. See the
+main README "Current Excel mode setup" for details.
+
 **Current user choice:** direct access for any device on the office network, with
 no login. For the existing site run `deploy/Enable-NetworkAccess.ps1` as
 Administrator after pulling main. It uses IIS source-IP restrictions for

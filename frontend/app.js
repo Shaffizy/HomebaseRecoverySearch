@@ -50,9 +50,12 @@ async function showDetails(record) {
       details.append(note);
     }
     for (const [label, value] of [
-      ['Account number', contact.account], ['Customer code', contact.customerCode],
-      ['Account product', contact.productName], ['Account balance', contact.balance],
-      ['Currency', contact.currency],
+      ['Account number', contact.account],
+      ['Debt status', contact.status],
+      ...(contact.source === 'fintrak' ? [
+        ['Customer code', contact.customerCode], ['Account product', contact.productName],
+        ['Account balance', contact.balance], ['Currency', contact.currency],
+      ] : []),
       ['Home phone', contact.homePhone], ['Mobile phone', contact.mobilePhone],
       ['Email', contact.email], ['Other email', contact.otherEmail],
       ['Residential address', contact.address], ['Employer', contact.employer],
@@ -78,11 +81,16 @@ async function showDetails(record) {
 }
 
 function renderResults(data) {
+  const live = data.source === 'fintrak';
+  document.querySelector('label[for="search"]').textContent = live ? 'Account number' : 'Name or account number';
+  search.placeholder = live ? 'Enter the full account number' : 'Enter a borrower name or account number';
+  search.setAttribute('inputmode', live ? 'numeric' : 'search');
+  document.querySelector('#search-description').textContent = live ? 'Find live customer details using the full account number.' : 'Find borrower contact details by name or account number.';
   records.replaceChildren();
-  const noun = data.mode === 'listing' ? 'account' : 'customer';
+  const noun = data.mode === 'listing' ? 'account' : live ? 'customer' : 'borrower';
   count.textContent = data.prompt ? '' : `${data.total.toLocaleString()} ${noun}${data.total === 1 ? '' : 's'} found`;
-  emptyState.querySelector('h3').textContent = data.prompt || 'No matching account';
-  emptyState.querySelector('p').textContent = data.message || 'Check the full account number, including all leading zeros.';
+  emptyState.querySelector('h3').textContent = data.prompt || (live ? 'No matching account' : 'No matching borrower');
+  emptyState.querySelector('p').textContent = data.message || (live ? 'Check the full account number, including all leading zeros.' : 'Try fewer name parts or check the spelling.');
   document.querySelector('.pagination').hidden = data.total <= data.pageSize;
   resultsTable.hidden = data.items.length === 0;
   emptyState.hidden = data.items.length > 0;
@@ -105,7 +113,7 @@ function renderResults(data) {
     }
     const statusCell = document.createElement('td');
     const status = document.createElement('span');
-    status.className = record.source === 'fintrak' ? 'status status-unconfirmed' : 'status status-in-debt';
+    status.className = record.status === 'In debt' ? 'status status-in-debt' : record.status === 'No debt' ? 'status status-complete' : 'status status-unconfirmed';
     status.textContent = record.status;
     statusCell.append(status);
     const actionCell = document.createElement('td');

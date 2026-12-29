@@ -35,6 +35,21 @@ class SearchTests(unittest.TestCase):
         record['address'] = ''
         self.assertEqual(completeness(record)['missingFields'], ['Phone number', 'Residential address'])
 
+    def test_imported_contacts_do_not_imply_debt(self):
+        self.assertTrue(all(row['status']=='Not verified' for row in self.repo.search('',1,25)['items']))
+        self.assertEqual(self.repo.get('a')['status'],'Not verified')
+
+    def test_review_exclusions_apply_to_counts_search_and_direct_details(self):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('CREATE TABLE borrower_exclusions (borrower_id TEXT, borrower_name TEXT)')
+            db.execute('INSERT INTO borrower_exclusions VALUES (?,?)',('a','Ada Okafor'))
+        self.assertEqual(self.repo.search('',1,25)['total'],5)
+        self.assertIsNone(self.repo.get('a'))
+        self.assertNotIn('a',[row['id'] for row in self.repo.search('Ada',1,25)['items']])
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('UPDATE borrower_exclusions SET borrower_name=?',('Different name',))
+        self.assertIsNotNone(self.repo.get('a'))
+
     def test_exact_name_ranks_first_and_preserves_duplicates(self):
         result = self.repo.search('ada okafor', 1, 25)
         self.assertEqual([v['id'] for v in result['items'][:2]], ['a','f'])

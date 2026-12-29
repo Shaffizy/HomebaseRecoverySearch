@@ -85,25 +85,40 @@ class SqlRepository:
         page_params = [(page - 1) * page_size, page_size] if self.connection_string else [page_size, (page - 1) * page_size]
         with closing(self.connect()) as connection:
             cursor = connection.cursor()
+            exclusion = self.exclusion_filter(connection)
+            if exclusion:
+                where += (' AND ' if where else ' WHERE ') + exclusion
             total = cursor.execute('SELECT COUNT(*) FROM borrowers' + where, params).fetchone()[0]
             rows = cursor.execute('SELECT ' + ', '.join(FIELDS) + ' FROM borrowers' + where + ' ORDER BY ' + rank + ', search_name, id' + paging, params + rank_params + page_params).fetchall()
         items = []
         for row in rows:
             contact = dict(zip(JSON_FIELDS, row))
-            items.append({key: contact[key] for key in ('id', 'name', 'account')} | {'status': 'In debt'} | completeness(contact))
-        return {'items': items, 'total': total, 'page': page, 'pageSize': page_size}
+            items.append({key: contact[key] for key in ('id', 'name', 'account')} | {'status': 'Not verified'} | completeness(contact))
+        return {'items': items, 'total': total, 'page': page, 'pageSize': page_size,
+                'source':'mssql' if self.connection_string else 'spreadsheet'}
 
     def get(self, record_id):
         with closing(self.connect()) as connection:
-            row = connection.cursor().execute('SELECT ' + ', '.join(FIELDS) + ' FROM borrowers WHERE id = ?', [record_id]).fetchone()
+            exclusion = self.exclusion_filter(connection)
+            row = connection.cursor().execute('SELECT ' + ', '.join(FIELDS) + ' FROM borrowers WHERE id = ?' + (' AND '+exclusion if exclusion else ''), [record_id]).fetchone()
         if not row:
             return None
         contact = dict(zip(JSON_FIELDS, row))
-        return contact | {'status': 'In debt'} | completeness(contact)
+        return contact | {'status': 'Not verified'} | completeness(contact)
+
+    def exclusion_filter(self, connection):
+        if self.connection_string:
+            return ''
+        if not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='borrower_exclusions'").fetchone():
+            return ''
+        # Match the saved name too: a later import reusing a row ID for another
+        # person must not silently inherit an old exclusion.
+        return 'NOT EXISTS (SELECT 1 FROM borrower_exclusions e WHERE e.borrower_id=borrowers.id AND e.borrower_name=borrowers.name)'
 
 
 def get_repository():
-    source = os.environ.get('RECOVERY_SOURCE', 'api')
+    from .data_source import selected_source
+    source = selected_source()
     if source == 'api':
         from .live_accounts import AccountLookupRepository
         return AccountLookupRepository()
@@ -116,7 +131,7 @@ def get_repository():
         repository = SqlRepository(connection_string=connection)
     else:
         raise RuntimeError('Unsupported RECOVERY_SOURCE.')
-    if os.environ.get('RECOVERY_LIVE_ACCOUNTS', '1') == '1':
+    if source != 'sqlite' and os.environ.get('RECOVERY_LIVE_ACCOUNTS', '0') == '1':
         from .live_accounts import AccountLookupRepository
         return AccountLookupRepository(repository)
     return repository

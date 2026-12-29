@@ -18,10 +18,10 @@
   </header>
   <aside class="sidebar"><nav aria-label="Main navigation"><a href="#main" aria-current="page">Recovery search</a><div id="borrower-navigation" class="borrower-navigation" hidden><a id="sidebar-comments" href="#">Comments</a></div></nav></aside>
   <main id="main" tabindex="-1">
-    <div class="page-heading"><h1>Recovery search</h1><p>Find live customer details using the full account number.</p></div>
+    <div class="page-heading"><h1>Recovery search</h1><p id="search-description">Find borrower contact details.</p></div>
     <section class="search-panel" aria-label="Search records">
       <form id="search-form">
-        <div class="search-field"><label for="search">Account number</label><input type="search" id="search" name="search" maxlength="50" inputmode="numeric" placeholder="Enter the full account number" autocomplete="off"></div>
+        <div class="search-field"><label for="search">Name or account number</label><input type="search" id="search" name="search" maxlength="100" placeholder="Enter a borrower name or account number" autocomplete="off"></div>
         <button class="primary" type="submit">Search</button>
         <button class="secondary" type="reset">Clear</button>
       </form>
