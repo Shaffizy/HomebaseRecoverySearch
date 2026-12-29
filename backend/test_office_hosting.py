@@ -8,6 +8,33 @@ ORIGIN='https://recovery.example.internal'
 SECRET='fictional-proxy-secret-'+'a'*48
 
 class OfficeHostingTests(unittest.TestCase):
+    def test_private_ip_http_requires_explicit_opt_in_and_keeps_proxy_checks(self):
+        origin='http://10.10.5.133:8014'
+        with self.assertRaises(ValueError): AccessPolicy(origin,SECRET)
+        for address in ('http://8.8.8.8:8014','http://recovery.example.internal:8014','http://127.0.0.1:8014'):
+            with self.assertRaises(ValueError): AccessPolicy(address,SECRET,allow_office_http=True)
+        policy=AccessPolicy(origin,SECRET,allow_office_http=True)
+        headers={'Host':'10.10.5.133:8014','X-Recovery-Proxy-Key':SECRET,'Origin':origin}
+        self.assertTrue(policy.allows('POST',headers))
+        self.assertFalse(policy.allows('POST',headers|{'Origin':'http://attacker.example'}))
+        self.assertFalse(policy.allows('GET',headers,peer='10.10.5.20'))
+        self.assertFalse(policy.allows('GET',headers|{'X-Recovery-Proxy-Key':''}))
+        self.assertEqual(self.request('/health',headers=headers,policy=policy)['status'],200)
+
+    def test_http_config_round_trip_preserves_group_auth_without_requiring_ssl(self):
+        from .hosting import load_office_config
+        import xml.etree.ElementTree as ET
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            generate(root,'http://10.10.5.133:8014','EXAMPLE\\RecoveryOfficers',allow_office_http=True)
+            config,policy=load_office_config(root/'private/office-hosting.json')
+            self.assertTrue(config['allowOfficeHttp'])
+            self.assertEqual(policy.origin,'http://10.10.5.133:8014')
+            tree=ET.parse(root/'deploy/iis-site/web.config')
+            self.assertEqual(tree.find('.//access').get('sslFlags'),'None')
+            self.assertEqual(tree.find('.//authorization')[1].get('roles'),'EXAMPLE\\RecoveryOfficers')
+            self.assertEqual(tree.find('.//authorization')[2].get('accessType'),'Deny')
+
     def request(self,path='/',method='GET',headers=None,body=b'',peer='127.0.0.1',policy=None):
         env={'REQUEST_METHOD':method,'PATH_INFO':path,'QUERY_STRING':'','REMOTE_ADDR':peer,'wsgi.input':io.BytesIO(body),'HTTP_HOST':'127.0.0.1:8013'}
         for key,value in (headers or {}).items(): env['HTTP_'+key.upper().replace('-','_')]=value

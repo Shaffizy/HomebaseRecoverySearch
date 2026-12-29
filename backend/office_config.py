@@ -8,9 +8,9 @@ from .hosting import AccessPolicy
 from .repository import ROOT
 
 
-def generate(root, origin, windows_group, backend_port=8013):
+def generate(root, origin, windows_group, backend_port=8013, allow_office_http=False):
     secret = secrets.token_urlsafe(48)
-    policy = AccessPolicy(origin, secret, backend_port)
+    policy = AccessPolicy(origin, secret, backend_port, allow_office_http)
     if not windows_group.strip() or windows_group.strip() == '*':
         raise ValueError('An explicit approved Windows group is required.')
     root = Path(root)
@@ -19,11 +19,13 @@ def generate(root, origin, windows_group, backend_port=8013):
     private.mkdir(parents=True, exist_ok=True)
     site.mkdir(parents=True, exist_ok=True)
     config = {'publicOrigin':policy.origin, 'proxySecret':secret, 'backendPort':backend_port, 'windowsGroup':windows_group}
+    if allow_office_http:
+        config['allowOfficeHttp'] = True
     (private / 'office-hosting.json').write_text(json.dumps(config, indent=2), encoding='utf-8')
     tree = ET.Element('configuration')
     web = ET.SubElement(tree, 'system.webServer')
     security = ET.SubElement(web, 'security')
-    ET.SubElement(security, 'access', {'sslFlags':'Ssl'})
+    ET.SubElement(security, 'access', {'sslFlags':'Ssl' if policy.origin.startswith('https:') else 'None'})
     auth = ET.SubElement(security, 'authorization')
     ET.SubElement(auth, 'clear')
     ET.SubElement(auth, 'add', {'accessType':'Allow', 'roles':windows_group})
@@ -46,5 +48,6 @@ if __name__ == '__main__':
     parser.add_argument('--origin', required=True)
     parser.add_argument('--windows-group', required=True)
     parser.add_argument('--backend-port', type=int, default=8013)
+    parser.add_argument('--allow-office-http', action='store_true')
     args = parser.parse_args()
-    print(json.dumps(generate(ROOT, args.origin, args.windows_group, args.backend_port)))
+    print(json.dumps(generate(ROOT, args.origin, args.windows_group, args.backend_port, args.allow_office_http)))

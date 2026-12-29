@@ -1,5 +1,12 @@
 # Office hosting on Windows Server
 
+For the requested IP-based setup, run `deploy/Install-OfficeIpHosting.ps1` as
+Administrator on HMB-APPSVR. See the main README section "Office-IP setup requested
+for HMB-APPSVR" for the exact commands. This uses office-only HTTP, Windows
+authentication and the same persistent Local Service startup task. HTTP traffic
+is unencrypted; this option needs no certificate or DNS name. The guide below
+describes the alternative HTTPS setup.
+
 This setup keeps Recovery Search running after PowerShell closes, starts it after
 server reboot and lets approved office computers use one HTTPS address. It uses:
 

@@ -3,10 +3,11 @@
 param(
     [Parameter(Mandatory=$true)][string]$PublicUrl,
     [Parameter(Mandatory=$true)][string]$AllowedWindowsGroup,
-    [Parameter(Mandatory=$true)][string]$CertificateThumbprint,
+    [string]$CertificateThumbprint,
     [Parameter(Mandatory=$true)][string[]]$OfficeSubnet,
     [ValidateRange(1024,65535)][int]$BackendPort = 8013,
-    [string]$ApiBaseUrl = 'http://10.10.5.51:4001'
+    [string]$ApiBaseUrl = 'http://10.10.5.51:4001',
+    [switch]$AllowOfficeHttp
 )
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -15,11 +16,18 @@ $SiteName = 'HomebaseRecoverySearch'
 $PrivatePath = Join-Path $ProjectRoot 'private'
 $SitePath = Join-Path $ProjectRoot 'deploy\iis-site'
 $OfficeUri = [uri]$PublicUrl
-if ($OfficeUri.Scheme -ne 'https' -or $OfficeUri.AbsolutePath -ne '/' -or $OfficeUri.Query -or $OfficeUri.Fragment -or $OfficeUri.UserInfo) {
+if (($OfficeUri.Scheme -ne 'https' -and -not ($AllowOfficeHttp -and $OfficeUri.Scheme -eq 'http')) -or $OfficeUri.AbsolutePath -ne '/' -or $OfficeUri.Query -or $OfficeUri.Fragment -or $OfficeUri.UserInfo) {
     throw 'Use an HTTPS origin only, for example https://recovery.company.internal.'
 }
 $Address = $null
-if ([System.Net.IPAddress]::TryParse($OfficeUri.DnsSafeHost, [ref]$Address)) {
+if ($OfficeUri.Scheme -eq 'http') {
+    if (-not [System.Net.IPAddress]::TryParse($OfficeUri.DnsSafeHost, [ref]$Address) -or $Address.AddressFamily -ne 'InterNetwork') { throw 'Office HTTP requires a private IPv4 address.' }
+    $Bytes = $Address.GetAddressBytes()
+    if (-not ($Bytes[0] -eq 10 -or ($Bytes[0] -eq 172 -and $Bytes[1] -ge 16 -and $Bytes[1] -le 31) -or ($Bytes[0] -eq 192 -and $Bytes[1] -eq 168))) { throw 'Office HTTP requires a private office IPv4 address.' }
+    if ($OfficeUri.Port -lt 1024 -or $OfficeUri.Port -eq $BackendPort) { throw 'Use a separate office HTTP port above 1023.' }
+    if (-not (Get-NetIPAddress -AddressFamily IPv4 -IPAddress $OfficeUri.DnsSafeHost -ErrorAction SilentlyContinue)) { throw 'The office IP address is not assigned to this server.' }
+    if (Get-NetTCPConnection -LocalPort $OfficeUri.Port -State Listen -ErrorAction SilentlyContinue) { throw 'The requested office HTTP port is already in use.' }
+} elseif ([System.Net.IPAddress]::TryParse($OfficeUri.DnsSafeHost, [ref]$Address)) {
     throw 'Use an internal DNS hostname with a matching trusted HTTPS certificate, rather than a raw IP.'
 }
 if (-not $AllowedWindowsGroup.Trim() -or $AllowedWindowsGroup -eq '*') { throw 'An approved Windows group is required.' }
@@ -50,8 +58,11 @@ catch { throw 'IIS Application Request Routing (ARR) is missing. Ask IT to insta
 foreach ($FeatureName in @('Web-Windows-Auth','Web-Url-Auth')) {
     if (-not (Get-WindowsFeature -Name $FeatureName).Installed) { throw "Install IIS feature $FeatureName first." }
 }
-$Certificate = Get-Item -LiteralPath ('Cert:\LocalMachine\My\' + $CertificateThumbprint.Replace(' ',''))
-if (-not $Certificate.HasPrivateKey -or ($Certificate.NotAfter -lt (Get-Date)) -or ($Certificate.NotBefore -gt (Get-Date))) { throw 'Use a current server certificate with its private key.' }
+if ($OfficeUri.Scheme -eq 'https') {
+    if (-not $CertificateThumbprint) { throw 'Supply CertificateThumbprint for HTTPS.' }
+    $Certificate = Get-Item -LiteralPath ('Cert:\LocalMachine\My\' + $CertificateThumbprint.Replace(' ',''))
+    if (-not $Certificate.HasPrivateKey -or ($Certificate.NotAfter -lt (Get-Date)) -or ($Certificate.NotBefore -gt (Get-Date))) { throw 'Use a current server certificate with its private key.' }
+}
 # Resolve the group before changing IIS or registering the background task.
 $null = ([System.Security.Principal.NTAccount]::new($AllowedWindowsGroup)).Translate([System.Security.Principal.SecurityIdentifier])
 if (Get-Website -Name $SiteName -ErrorAction SilentlyContinue) { throw 'The site already exists. Use the update instructions; do not rotate its configuration during an update.' }
@@ -101,16 +112,22 @@ if (-not (Test-Path -LiteralPath $ApiConfigPath)) {
 }
 Push-Location $ProjectRoot
 try {
-    & $PythonExe -m backend.office_config --origin $PublicUrl --windows-group $AllowedWindowsGroup --backend-port $BackendPort
+    $ConfigArguments = @('-m','backend.office_config','--origin',$PublicUrl,'--windows-group',$AllowedWindowsGroup,'--backend-port',"$BackendPort")
+    if ($OfficeUri.Scheme -eq 'http') { $ConfigArguments += '--allow-office-http' }
+    & $PythonExe @ConfigArguments
     if ($LASTEXITCODE -ne 0) { throw 'Office configuration generation failed.' }
 } finally { Pop-Location }
 
 New-WebAppPool -Name $SiteName | Out-Null
 Set-ItemProperty "IIS:\AppPools\$SiteName" -Name managedRuntimeVersion -Value ''
 Set-RestrictedDirectoryAcl $SitePath $true
-New-Website -Name $SiteName -PhysicalPath $SitePath -ApplicationPool $SiteName -Port $OfficeUri.Port -HostHeader $OfficeUri.DnsSafeHost -Ssl -SslFlags 1 | Out-Null
-$Binding = Get-WebBinding -Name $SiteName -Protocol https
-$Binding.AddSslCertificate($Certificate.Thumbprint,'My')
+if ($OfficeUri.Scheme -eq 'https') {
+    New-Website -Name $SiteName -PhysicalPath $SitePath -ApplicationPool $SiteName -Port $OfficeUri.Port -HostHeader $OfficeUri.DnsSafeHost -Ssl -SslFlags 1 | Out-Null
+    $Binding = Get-WebBinding -Name $SiteName -Protocol https
+    $Binding.AddSslCertificate($Certificate.Thumbprint,'My')
+} else {
+    New-Website -Name $SiteName -PhysicalPath $SitePath -ApplicationPool $SiteName -IPAddress $OfficeUri.DnsSafeHost -Port $OfficeUri.Port | Out-Null
+}
 Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name enabled -Value $true
 Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $SiteName -Filter 'system.webServer/security/authentication/anonymousAuthentication' -Name enabled -Value $false
 Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $SiteName -Filter 'system.webServer/security/authentication/windowsAuthentication' -Name enabled -Value $true
@@ -128,8 +145,8 @@ $TaskTrigger = New-ScheduledTaskTrigger -AtStartup
 $TaskPrincipal = New-ScheduledTaskPrincipal -UserId 'LOCALSERVICE' -LogonType ServiceAccount
 $TaskSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew -Hidden
 Register-ScheduledTask -TaskName $SiteName -Action $TaskAction -Trigger $TaskTrigger -Principal $TaskPrincipal -Settings $TaskSettings | Out-Null
-# Open HTTPS to the explicitly supplied office networks only; never open the backend port.
-New-NetFirewallRule -DisplayName 'Homebase Recovery Search HTTPS' -Direction Inbound -Protocol TCP -LocalPort $OfficeUri.Port -RemoteAddress $OfficeSubnet -Profile Domain,Private -Action Allow | Out-Null
+# Open only the IIS port to the supplied office networks; never open the backend port.
+New-NetFirewallRule -DisplayName 'Homebase Recovery Search Office' -Direction Inbound -Protocol TCP -LocalPort $OfficeUri.Port -RemoteAddress $OfficeSubnet -Profile Domain,Private -Action Allow | Out-Null
 Start-ScheduledTask -TaskName $SiteName
 $HostingConfig = Get-Content -LiteralPath (Join-Path $PrivatePath 'office-hosting.json') -Raw | ConvertFrom-Json
 $Ready = $false

@@ -65,8 +65,8 @@ recovery.sqlite3 import is needed for API-only mode.
 ## Office access and automatic background startup
 
 Use the prepared [Windows office hosting guide](deploy/README.md) and
-`deploy/Install-OfficeHosting.ps1` on the company server. The setup uses IIS HTTPS
-and Windows group access, with a loopback Waitress backend started automatically
+`deploy/Install-OfficeHosting.ps1` on the company server. The setup uses IIS with Windows group access (HTTPS by default, or the explicitly
+selected office-IP HTTP option), with a loopback Waitress backend started automatically
 by Windows Task Scheduler. It runs as Local Service even after PowerShell closes
 or the administrator signs out, and is triggered again after a server reboot.
 The installer reuses the existing .venv and its base Python, including Python in
@@ -75,11 +75,13 @@ traverse permissions to Local Service; another Python installation is not needed
 The existing Python installation must remain in place.
 
 The backend remains private to the server. Office computers use the configured
-HTTPS site; they do not connect to the backend port. The installer creates a
+IIS site; they do not connect to the backend port. The installer creates a
 separate site/app pool/task, validates prerequisites, configures a restricted
-firewall allowance and generates private proxy configuration. It requires the
-real internal hostname, approved Windows group, trusted server certificate and
-office subnet(s). These company values have not yet been supplied in this chat.
+firewall allowance and generates private proxy configuration. For HTTPS, supply an internal hostname, approved Windows group, trusted server
+certificate and office subnet(s). For the requested office-IP deployment, use
+deploy/Install-OfficeIpHosting.ps1: it uses 10.10.5.133:8014 and the observed
+10.10.5.0/24 office network, asks for the officer Windows login and creates a
+dedicated local access group. No certificate or DNS setup is required for HTTP.
 
 The existing local preview command still listens at 127.0.0.1:8012. Office mode
 uses 127.0.0.1:8013 by default, requires its generated private configuration and
@@ -198,3 +200,43 @@ API-value preservation, allowed fields and incomplete pagination. In 15 live mat
 customer samples the API already supplied the Excel contact fields, so none were
 overwritten. The diagnostic PowerShell script passed syntax validation; actual
 HMB-APPSVR prerequisites and hosting remain unverified.
+
+## Office-IP setup requested for HMB-APPSVR
+
+In Administrator Windows PowerShell on the company server:
+
+```powershell
+Set-Location C:\Apps\HomebaseRecoverySearch
+git pull --ff-only origin main
+.\.venv\Scripts\python.exe -m pip install -r requirements-office.txt
+.\deploy\Install-OfficeIpHosting.ps1
+```
+
+Enter the officer's existing Windows login as DOMAIN\username (not a blank or a
+new password), then the approved API key if prompted. The wrapper validates that
+account, creates/uses the local HomebaseRecoveryOfficers group and adds the named
+officer and the deploying administrator for verification. It invokes the existing
+installer with explicit office HTTP opt-in. Defaults are server 10.10.5.133, IIS
+port 8014, office subnet 10.10.5.0/24 and loopback backend 8013. It checks that the
+server owns the IP and both ports are free. It leaves existing Expenses bindings
+and Python installation in place. Runtime access uses the existing per-user Python.
+
+Office computers open http://10.10.5.133:8014 and sign in with an allowed Windows
+account if prompted. HTTP does not encrypt the customer data in transit. Use this
+only on the office network; HTTPS remains available with the original installer.
+Anonymous access remains disabled, local-group authorization remains enforced,
+and the backend proxy key stays server-side. Firewall allowance is scoped to the
+specified office network. Existing broader firewall rules are not removed; review
+network reachability from outside the approved network during onsite verification.
+The startup task runs as Local Service after closing PowerShell/signing out and
+is triggered on reboot. Confirm access from an officer PC, close PowerShell and
+check again. Test a reboot in a maintenance window. To add another authorized
+officer later, add their Windows account to the local HomebaseRecoveryOfficers group.
+
+Verification: 37 tests discovered, 35 passed and two optional checks skipped.
+Tests cover explicit private-IP HTTP opt-in, rejecting public IPs/DNS/loopback,
+proxy/Origin enforcement, config round trip and preserved group authorization.
+Both installer scripts parse successfully. No IIS installation, group creation,
+firewall change or scheduled task was executed on the development PC. Actual
+Windows sign-in, office network access and startup after sign-out/reboot remain
+onsite checks. After installation, use the update procedure instead of reinstalling.
