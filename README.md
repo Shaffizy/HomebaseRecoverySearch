@@ -29,7 +29,8 @@ are stored locally and are not sent to the bank API.
 
 Python 3.12, HTML/CSS/JavaScript and a private SQLite activity database. Local
 preview uses the standard-library server; the prepared office deployment uses
-Waitress behind IIS with Windows Authentication. openpyxl is used by the optional private spreadsheet contact importer. The optional MSSQL adapter is not required for the current API workflow.
+Waitress behind IIS. The current requested access mode is direct access for the
+office network; the original Windows Authentication mode remains an alternative. openpyxl is used by the optional private spreadsheet contact importer. The optional MSSQL adapter is not required for the current API workflow.
 
 ## Run locally or preview on the company server
 
@@ -268,3 +269,46 @@ HTTPS configurations omit the locked access element while keeping group rules.
 Installer and repair scripts passed PowerShell syntax checks. The actual IIS
 repair must still be executed and verified on HMB-APPSVR.
 Reference: [Microsoft IIS access configuration](https://learn.microsoft.com/en-us/iis/configuration/system.webserver/security/access).
+
+## Current access choice: anyone on the office network, no login
+
+The user explicitly selected no Windows/app login for any device on the office
+network. On the already installed HMB-APPSVR site, run in Administrator PowerShell:
+
+```powershell
+Set-Location C:\Apps\HomebaseRecoverySearch
+git pull --ff-only origin main
+.\deploy\Enable-NetworkAccess.ps1
+```
+
+This command requires the existing 10.10.5.133:8014 site. It installs IIS
+Web-IP-Security if needed, stops only Recovery Search during the transition,
+privately backs up its two configuration files, and configures site-scoped
+ApplicationHost.config IP restrictions to allow 10.10.5.0/255.255.255.0 only and
+deny unlisted source addresses. Forwarded IP headers and DNS lookups are not used
+for access decisions. It verifies the committed IP rule before starting the site.
+Anonymous authentication uses the existing dedicated app-pool identity; Windows
+authentication and Windows-group URL authorization are replaced by an anonymous
+allow rule for this site only. It leaves the backend loopback/proxy-secret policy,
+private API configuration, activity DB and startup task in place. On configuration
+failure the site stays stopped. A feature installation requiring reboot stops the
+command before changing access; schedule the reboot and run it again afterward.
+
+Every device whose connection arrives from the permitted subnet can read customer
+records and write comments without individual identity. This includes phones and
+shared computers; it does not establish company-device ownership. Do not publish
+or forward this site through an external/guest proxy that shares an allowed source
+address. HTTP remains unencrypted. For additional office VLANs, have IT confirm
+those subnets before changing the allowlist. Devices outside the allowed subnet
+must be denied (normally HTTP 403.6). Verify this from a permitted device and an
+unpermitted network before considering deployment complete. The background task
+continues after closing PowerShell and is triggered at server startup.
+
+The conversion script passed PowerShell syntax checks. IIS rule/authentication
+changes require onsite execution and access tests; they were not run on this PC.
+Reference: [Microsoft IIS IP restrictions](https://learn.microsoft.com/en-us/iis/configuration/system.webserver/security/ipsecurity/).
+
+Missing-info check: the API and retained Excel match for the account shown in the
+latest screenshot both lacked phone/address/employer fields; the matching Excel
+record had only email available. The app cannot fill fields absent from both
+sources. This check did not overwrite the API or alter the workbook/import.

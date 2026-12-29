@@ -1,5 +1,12 @@
 # Office hosting on Windows Server
 
+**Current user choice:** direct access for any device on the office network, with
+no login. For the existing site run `deploy/Enable-NetworkAccess.ps1` as
+Administrator after pulling main. It uses IIS source-IP restrictions for
+10.10.5.0/24 and retains the existing background task. See the main README
+section "Current access choice". The Windows-group/HTTPS instructions below
+describe alternative setup modes, not a requirement for this chosen workflow.
+
 For the requested IP-based setup, run `deploy/Install-OfficeIpHosting.ps1` as
 Administrator on HMB-APPSVR. See the main README section "Office-IP setup requested
 for HMB-APPSVR" for the exact commands. This uses office-only HTTP, Windows
