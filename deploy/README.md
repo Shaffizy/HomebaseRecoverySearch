@@ -162,8 +162,11 @@ starts with no saved comments. All officer PCs use the server's one activity DB.
 - Site returns 401/403: check Windows group membership, enabled Windows
   Authentication, disabled Anonymous Authentication and the matching private proxy
   secret. Group changes may require a new Windows sign-in.
-- Site returns 500.19: check IIS URL Rewrite/ARR/URL Authorization installation and
-  whether the server policy permits the site's authorization/rewrite configuration.
+- Site returns 500.19 with 0x80070021 highlighting security/access: run
+  `git pull --ff-only origin main`, then `./deploy/Repair-OfficeHosting.ps1` in
+  Administrator PowerShell. This moves SSL flags to site-scoped server configuration
+  without unlocking sections globally. For other 500.19 sources, inspect the
+  highlighted section and verify IIS modules/delegation first.
 - Browser warns about the certificate: have IT correct trust/hostname/expiry.
 - Account search is unavailable: check the server's API connectivity and its
   private FinTrak configuration. The name-search API limitation remains.

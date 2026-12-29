@@ -242,3 +242,29 @@ Windows sign-in, office network access and startup after sign-out/reboot remain
 onsite checks. After installation, use the update procedure instead of reinstalling.
 
 Office-IP installer correction: shortened the local group description to 31 characters (within the server's 48-character limit). PowerShell parsing and length validation passed. The failed onsite run stopped at group creation, before installing the IIS site or startup task; pull the fix and rerun the same installer command. Onsite completion remains pending.
+
+## Repair IIS 500.19 / 0x80070021 at security/access
+
+The first installed web.config included access/sslFlags, which HMB-APPSVR locks
+against site-level delegation. New installations set sslFlags in the site's
+ApplicationHost.config location instead. On an existing installation run:
+
+```powershell
+Set-Location C:\Apps\HomebaseRecoverySearch
+git pull --ff-only origin main
+.\deploy\Repair-OfficeHosting.ps1
+```
+
+The repair validates the existing site's project path, privately backs up the old
+web.config, removes only its access element, and sets sslFlags for this site at
+server configuration level. It preserves group authorization, proxy secret,
+origin and backend port, and does not unlock sections globally or reset IIS.
+It starts an existing stopped background task and reports if installation never
+created that task. Refresh the office URL after repair. Existing app bindings and
+customer/comment data are not regenerated.
+
+Verification: 37 tests discovered, 35 passed and two skipped. Generated HTTP and
+HTTPS configurations omit the locked access element while keeping group rules.
+Installer and repair scripts passed PowerShell syntax checks. The actual IIS
+repair must still be executed and verified on HMB-APPSVR.
+Reference: [Microsoft IIS access configuration](https://learn.microsoft.com/en-us/iis/configuration/system.webserver/security/access).

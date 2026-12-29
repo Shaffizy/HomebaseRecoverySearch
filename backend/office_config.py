@@ -25,7 +25,8 @@ def generate(root, origin, windows_group, backend_port=8013, allow_office_http=F
     tree = ET.Element('configuration')
     web = ET.SubElement(tree, 'system.webServer')
     security = ET.SubElement(web, 'security')
-    ET.SubElement(security, 'access', {'sslFlags':'Ssl' if policy.origin.startswith('https:') else 'None'})
+    # access/sslFlags is set in ApplicationHost.config at this site's location.
+    # It is commonly locked against delegation to a site's web.config.
     auth = ET.SubElement(security, 'authorization')
     ET.SubElement(auth, 'clear')
     ET.SubElement(auth, 'add', {'accessType':'Allow', 'roles':windows_group})

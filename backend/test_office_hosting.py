@@ -31,7 +31,7 @@ class OfficeHostingTests(unittest.TestCase):
             self.assertTrue(config['allowOfficeHttp'])
             self.assertEqual(policy.origin,'http://10.10.5.133:8014')
             tree=ET.parse(root/'deploy/iis-site/web.config')
-            self.assertEqual(tree.find('.//access').get('sslFlags'),'None')
+            self.assertIsNone(tree.find('.//access'))
             self.assertEqual(tree.find('.//authorization')[1].get('roles'),'EXAMPLE\\RecoveryOfficers')
             self.assertEqual(tree.find('.//authorization')[2].get('accessType'),'Deny')
 
@@ -80,6 +80,7 @@ class OfficeHostingTests(unittest.TestCase):
             policy=AccessPolicy(config['publicOrigin'],config['proxySecret'],config['backendPort'])
             self.assertTrue(policy.allows('GET',{'Host':'127.0.0.1:8013','X-Recovery-Proxy-Key':config['proxySecret'],'X-Recovery-User':'EXAMPLE\\Officer'}))
             tree=ET.parse(root/'deploy/iis-site/web.config')
+            self.assertIsNone(tree.find('.//access'))
             auth=tree.find('./system.webServer/security/authorization')
             self.assertEqual(auth[1].get('roles'),'EXAMPLE\\RecoveryOfficers')
             self.assertEqual(auth[2].get('accessType'),'Deny')

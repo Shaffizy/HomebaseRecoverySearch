@@ -128,6 +128,8 @@ if ($OfficeUri.Scheme -eq 'https') {
 } else {
     New-Website -Name $SiteName -PhysicalPath $SitePath -ApplicationPool $SiteName -IPAddress $OfficeUri.DnsSafeHost -Port $OfficeUri.Port | Out-Null
 }
+$SslRequirement = if ($OfficeUri.Scheme -eq 'https') { 'Ssl' } else { 'None' }
+Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $SiteName -Filter 'system.webServer/security/access' -Name sslFlags -Value $SslRequirement
 Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name enabled -Value $true
 Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $SiteName -Filter 'system.webServer/security/authentication/anonymousAuthentication' -Name enabled -Value $false
 Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $SiteName -Filter 'system.webServer/security/authentication/windowsAuthentication' -Name enabled -Value $true
