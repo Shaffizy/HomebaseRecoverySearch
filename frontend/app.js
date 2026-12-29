@@ -1,0 +1,188 @@
+const form = document.querySelector('#search-form');
+const search = document.querySelector('#search');
+const count = document.querySelector('#result-count');
+const emptyState = document.querySelector('#empty-state');
+const resultsTable = document.querySelector('#results-table');
+const records = document.querySelector('#records');
+const dialog = document.querySelector('#record-dialog');
+const message = document.querySelector('#request-message');
+const previous = document.querySelector('#previous-page');
+const next = document.querySelector('#next-page');
+const pageLabel = document.querySelector('#page-label');
+let currentPage = 1;
+let activeQuery = '';
+let listController;
+let detailController;
+let searchTimer;
+
+async function readJson(url, signal) {
+  const response = await fetch(url, {signal, cache: 'no-store'});
+  if (!response.ok) throw new Error('Request failed');
+  return response.json();
+}
+
+async function showDetails(record) {
+  detailController?.abort();
+  const controller = new AbortController();
+  detailController = controller;
+  document.querySelector('#record-title').textContent = record.name || 'Name not supplied';
+  const details = document.querySelector('#record-details');
+  details.replaceChildren();
+  details.textContent = 'Loading contact information…';
+  const completenessNote = document.querySelector('#completeness-note');
+  completenessNote.hidden = true;
+  document.querySelector('#borrower-navigation').hidden = false;
+  document.querySelector('#sidebar-comments').href = `/borrowers/${encodeURIComponent(record.id)}/comments`;
+  openActivity(record.id);
+  dialog.showModal();
+  try {
+    const contact = await readJson(`/api/borrowers/${encodeURIComponent(record.id)}`, controller.signal);
+    if (controller.signal.aborted) return;
+    details.replaceChildren();
+    completenessNote.hidden = !contact.isIncomplete;
+    completenessNote.textContent = `Incomplete information. Missing: ${contact.missingFields.join(', ')}.`;
+    for (const [label, value] of [
+      ['Account number', contact.account], ['Customer code', contact.customerCode],
+      ['Home phone', contact.homePhone], ['Mobile phone', contact.mobilePhone],
+      ['Email', contact.email], ['Other email', contact.otherEmail],
+      ['Residential address', contact.address], ['Employer', contact.employer],
+      ['Employer address', contact.office],
+    ]) {
+      const row = document.createElement('div');
+      const term = document.createElement('dt');
+      const description = document.createElement('dd');
+      term.textContent = label;
+      description.textContent = value || 'Not supplied';
+      row.append(term, description);
+      details.append(row);
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') details.textContent = 'Unable to load contact information. Close and try again.';
+  }
+}
+
+function renderResults(data) {
+  records.replaceChildren();
+  count.textContent = data.prompt ? '' : `${data.total.toLocaleString()} ${data.total === 1 ? 'customer' : 'customers'} found`;
+  emptyState.querySelector('h3').textContent = data.prompt || 'No matching account';
+  emptyState.querySelector('p').textContent = data.message || 'Check the full account number, including all leading zeros.';
+  document.querySelector('.pagination').hidden = data.total <= data.pageSize;
+  resultsTable.hidden = data.items.length === 0;
+  emptyState.hidden = data.items.length > 0;
+  previous.disabled = data.page <= 1;
+  next.disabled = data.page * data.pageSize >= data.total;
+  pageLabel.textContent = `Page ${data.page} of ${Math.max(1, Math.ceil(data.total / data.pageSize))}`;
+  for (const record of data.items) {
+    const row = document.createElement('tr');
+    for (const value of [record.name || 'Name not supplied', record.account || 'Not supplied']) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      row.append(cell);
+    }
+    const statusCell = document.createElement('td');
+    const status = document.createElement('span');
+    status.className = record.source === 'fintrak' ? 'status status-unconfirmed' : 'status status-in-debt';
+    status.textContent = record.status;
+    statusCell.append(status);
+    const actionCell = document.createElement('td');
+    const view = document.createElement('button');
+    view.type = 'button';
+    view.className = 'record-link';
+    view.textContent = 'View details';
+    view.setAttribute('aria-label', `View ${record.name || 'unnamed borrower'}`);
+    view.addEventListener('click', () => showDetails(record));
+    actionCell.append(view);
+    row.append(statusCell, actionCell);
+    records.append(row);
+  }
+}
+
+async function loadPage(page = 1) {
+  listController?.abort();
+  const controller = new AbortController();
+  listController = controller;
+  records.replaceChildren();
+  resultsTable.hidden = true;
+  emptyState.hidden = true;
+  previous.disabled = true;
+  next.disabled = true;
+  count.textContent = '';
+  pageLabel.textContent = '';
+  message.textContent = 'Searching…';
+  resultsTable.setAttribute('aria-busy', 'true');
+  try {
+    const params = new URLSearchParams({q: activeQuery, page, pageSize: 25});
+    const data = await readJson(`/api/borrowers?${params}`, controller.signal);
+    if (controller.signal.aborted) return;
+    currentPage = data.page;
+    renderResults(data);
+    message.textContent = data.source === 'fintrak' && !data.prompt ? 'Live account lookup' : '';
+  } catch (error) {
+    if (error.name !== 'AbortError') message.textContent = 'Unable to load borrowers. Check the connection and press Search to retry.';
+  } finally {
+    if (!controller.signal.aborted) resultsTable.setAttribute('aria-busy', 'false');
+  }
+}
+
+function searchNow() {
+  clearTimeout(searchTimer);
+  activeQuery = search.value.trim();
+  loadPage();
+}
+
+search.addEventListener('input', event => {
+  clearTimeout(searchTimer);
+  listController?.abort();
+  previous.disabled = true;
+  next.disabled = true;
+  if (event.isComposing) return;
+  searchTimer = setTimeout(searchNow, 250);
+});
+search.addEventListener('compositionend', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(searchNow, 250);
+});
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  searchNow();
+});
+form.addEventListener('reset', () => {
+  clearTimeout(searchTimer);
+  activeQuery = '';
+  loadPage();
+});
+previous.addEventListener('click', () => loadPage(currentPage - 1));
+next.addEventListener('click', () => loadPage(currentPage + 1));
+document.querySelector('#close-dialog').addEventListener('click', () => dialog.close());
+document.querySelector('#done-dialog').addEventListener('click', () => dialog.close());
+dialog.addEventListener('click', event => {
+  if (event.target !== dialog) return;
+  const bounds = dialog.getBoundingClientRect();
+  if (event.clientX < bounds.left || event.clientX > bounds.right ||
+      event.clientY < bounds.top || event.clientY > bounds.bottom) {
+    dialog.close();
+  }
+});
+dialog.addEventListener('close', () => detailController?.abort());
+loadPage();
+
+// The borrower has a separate comments page, rather than a nested dialog.
+async function openActivity(id) {
+  const link = document.querySelector('#open-history');
+  link.href = `/borrowers/${encodeURIComponent(id)}/comments`;
+  link.textContent = 'Loading comments…';
+  try {
+    const data = await readJson(`/api/borrowers/${encodeURIComponent(id)}/comments`, detailController.signal);
+    if (detailController.signal.aborted || link.getAttribute('href') !== `/borrowers/${encodeURIComponent(id)}/comments`) return;
+    link.textContent = data.total ? `${data.total} ${data.total === 1 ? 'comment' : 'comments'}` : 'No comments yet';
+  } catch (error) {
+    if (error.name !== 'AbortError') link.textContent = 'View comments';
+  }
+}
+
+const returnBorrower = new URLSearchParams(location.search).get('borrower');
+if (returnBorrower) {
+  readJson(`/api/borrowers/${encodeURIComponent(returnBorrower)}`).then(showDetails).catch(() => {
+    message.textContent = 'Unable to open borrower details. Search for the borrower to retry.';
+  });
+}

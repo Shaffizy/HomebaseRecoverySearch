@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Homebase Mortgage Bank | Recovery Search</title>
+  <link rel="icon" href="assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to search</a>
+  <header class="app-header">
+    <div class="brand"><img src="assets/homebase-logo.png" alt="Homebase Mortgage Bank"><span>Recovery Search</span></div>
+  </header>
+  <aside class="sidebar"><nav aria-label="Main navigation"><a href="#main" aria-current="page">Recovery search</a><div id="borrower-navigation" class="borrower-navigation" hidden><a id="sidebar-comments" href="#">Comments</a></div></nav></aside>
+  <main id="main" tabindex="-1">
+    <div class="page-heading"><h1>Recovery search</h1><p>Find live customer details using the full account number.</p></div>
+    <section class="search-panel" aria-label="Search records">
+      <form id="search-form">
+        <div class="search-field"><label for="search">Account number</label><input type="search" id="search" name="search" maxlength="50" inputmode="numeric" placeholder="Enter the full account number" autocomplete="off"></div>
+        <button class="primary" type="submit">Search</button>
+        <button class="secondary" type="reset">Clear</button>
+      </form>
+    </section>
+    <section class="results" aria-labelledby="results-title">
+      <div class="results-heading"><h2 id="results-title">Search results</h2><span id="result-count" role="status" aria-live="polite"></span></div>
+      <div id="empty-state" class="empty-state" hidden><h3>No matching borrowers</h3><p>Try fewer name parts or check the account number.</p></div>
+      <p id="request-message" role="status" aria-live="polite"></p>
+      <div id="results-table" class="table-scroll" hidden>
+        <table><thead><tr><th scope="col">Borrower</th><th scope="col">Account number</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead><tbody id="records"></tbody></table>
+      </div>
+      <div class="pagination" aria-label="Results pages"><button id="previous-page" class="secondary" disabled>Previous</button><span id="page-label"></span><button id="next-page" class="secondary" disabled>Next</button></div>
+    </section>
+  </main>
+  <dialog id="record-dialog" aria-labelledby="record-title">
+    <div class="dialog-heading"><h2 id="record-title">Record details</h2><button class="close-button" id="close-dialog" type="button" aria-label="Close record details">×</button></div>
+    <p class="sample-note">Borrower contact information</p>
+    <p id="completeness-note" class="completeness-note" hidden></p>
+    <dl id="record-details"></dl>
+    <section class="activity-section" aria-label="Borrower comments">
+      <a id="open-history" class="record-link" href="#">Loading comments…</a>
+    </section>
+    <button class="secondary" id="done-dialog" type="button">Close</button>
+  </dialog>
+</body>
+</html>

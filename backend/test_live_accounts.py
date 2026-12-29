@@ -1,0 +1,61 @@
+import unittest
+from .live_accounts import LiveAccountService,AccountLookupRepository
+from .fintrak import FintrakError
+from .activity import identity
+
+class FakeClient:
+    def __init__(self): self.calls=[]; self.rows=[{'ProductAcctNo':'0000000123','AccountName':'Fictional Customer','CCode':'TEST01','CMphone':'00000000000','CPEmail':'fictional@example.com','CTID':'never expose','CustomerPic':'never expose'}]
+    def account_lookup(self,account): self.calls.append(account); return self.rows if account=='0000000123' else []
+    def customer(self,code): return [{'CCode':code,'CNOEmployer':'Fictional Employer','CEmployAddress':'Fictional Office','CustomerSign':'never expose'}]
+
+class FakeLocal:
+    def search(self,*args): return {'source':'local','items':[],'total':0}
+    def get(self,id): return {'id':id}
+
+class LiveAccountTests(unittest.TestCase):
+    def setUp(self):
+        self.client=FakeClient(); self.service=LiveAccountService(lambda:self.client); self.repo=AccountLookupRepository(FakeLocal(),self.service)
+    def test_account_search_preserves_zeros_and_excludes_private_fields(self):
+        data=self.repo.search('0000000123',1,25)
+        self.assertEqual(self.client.calls,['0000000123'])
+        self.assertEqual(data['total'],1)
+        self.assertEqual(data['items'][0]['account'],'0000000123')
+        self.assertNotIn('CTID',data['items'][0])
+        self.assertNotIn('email',data['items'][0])
+        self.assertEqual(data['items'][0]['status'],'Not provided')
+    def test_details_enrich_only_approved_fields(self):
+        result=self.repo.get('ft-0000000123')
+        self.assertEqual(result['employer'],'Fictional Employer')
+        self.assertEqual(result['office'],'Fictional Office')
+        self.assertNotIn('CustomerSign',result)
+        self.assertNotIn('CTID',result)
+    def test_no_result_does_not_fallback_to_local_or_drop_zeros(self):
+        self.assertEqual(self.repo.search('123',1,25)['total'],0)
+        self.assertEqual(self.repo.search('Fictional',1,25)['source'],'local')
+    def test_api_errors_propagate(self):
+        self.client.account_lookup=lambda account: (_ for _ in ()).throw(FintrakError('Unavailable'))
+        with self.assertRaises(FintrakError):self.repo.search('0000000123',1,25)
+    def test_mismatched_and_duplicate_accounts_rejected(self):
+        self.client.rows[0]['ProductAcctNo']='123'
+        with self.assertRaises(FintrakError):self.service.lookup('0000000123')
+        self.client.rows[0]['ProductAcctNo']='0000000123'
+        self.client.rows.append(dict(self.client.rows[0]))
+        with self.assertRaises(FintrakError):self.service.lookup('0000000123')
+    def test_cache_and_comment_identity(self):
+        self.service.lookup('0000000123');self.service.lookup('0000000123')
+        self.assertEqual(len(self.client.calls),1)
+        a=self.repo.get('ft-0000000123')
+        b=a|{'id':'ft-0000000999','name':'Corrected customer name','account':'0000000999'}
+        self.assertEqual(identity(a),identity(b))
+        self.assertNotEqual(identity(a),identity(a|{'source':'spreadsheet'}))
+
+    def test_api_only_has_no_imported_list_name_search_or_old_details(self):
+        repo=AccountLookupRepository(service=self.service)
+        for query in ('','Fictional Customer'):
+            data=repo.search(query,1,25)
+            self.assertEqual(data['total'],0)
+            self.assertEqual(data['items'],[])
+            self.assertIn('prompt',data)
+        self.assertIsNone(repo.get('old-spreadsheet-record'))
+        self.assertEqual(self.client.calls,[])
+        self.assertEqual(repo.search('0000000123',1,25)['total'],1)

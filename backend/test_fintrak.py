@@ -1,0 +1,36 @@
+import io,json,unittest
+from urllib.error import HTTPError
+from .fintrak import FintrakClient,FintrakError
+
+class Opener:
+    def __init__(self,payload): self.payload=payload
+    def open(self,request,timeout):
+        self.request=request
+        self.timeout=timeout
+        if isinstance(self.payload,Exception): raise self.payload
+        return io.BytesIO(json.dumps(self.payload).encode())
+
+class FintrakTests(unittest.TestCase):
+    def test_private_header_and_encoded_code(self):
+        opener=Opener({'success':True,'data':[],'count':0})
+        client=FintrakClient('http://example.test','fictional-secret',opener)
+        self.assertEqual(client.customer('00/12'),[])
+        self.assertTrue(opener.request.full_url.endswith('/api/fintrak/customers/00%2F12'))
+        self.assertEqual(opener.request.get_header('X-api-key'),'fictional-secret')
+        client.accounts('0012 &')
+        self.assertIn('customerCode=0012+%26',opener.request.full_url)
+        client.account_lookup('0012345678')
+        self.assertTrue(opener.request.full_url.endswith('/api/fintrak/accountLookup?accountNumber=0012345678'))
+        self.assertEqual(opener.request.get_method(),'GET')
+        self.assertEqual(opener.timeout,10)
+
+    def test_invalid_envelope_and_code(self):
+        client=FintrakClient('http://example.test','fictional-secret',Opener({'success':False,'data':[]}))
+        with self.assertRaises(FintrakError): client.customer('test')
+        with self.assertRaises(FintrakError): client.customer('')
+
+    def test_errors_never_include_key_or_upstream_body(self):
+        error=HTTPError('http://example.test',403,'fictional-secret',{},None)
+        client=FintrakClient('http://example.test','fictional-secret',Opener(error))
+        with self.assertRaises(FintrakError) as result: client.customer('test')
+        self.assertNotIn('fictional-secret',str(result.exception))

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Borrower Comments | Homebase Recovery Search</title>
+  <link rel="icon" href="/assets/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/comments.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to comments</a>
+  <header class="app-header"><div class="brand"><img src="/assets/homebase-logo.png" alt="Homebase Mortgage Bank"><span>Recovery Search</span></div></header>
+  <aside class="sidebar"><nav aria-label="Main navigation"><a href="/">Recovery search</a><div class="borrower-navigation"><a id="sidebar-comments" href="#" aria-current="page">Comments</a></div></nav></aside>
+  <main id="main" tabindex="-1">
+    <div class="page-heading comments-heading"><div><h1 id="borrower-title">Borrower comments</h1><p>Record follow-ups and review previous activity.</p></div><a id="back-borrower" class="secondary navigation-button" href="/">View borrower</a></div>
+    <section class="search-panel" aria-labelledby="add-comment-title">
+      <h2 id="add-comment-title">Add comment</h2>
+      <form id="comment-form">
+        <div class="comment-field"><label for="comment-text">Comment</label><textarea id="comment-text" rows="4" maxlength="4000" placeholder="Record a call, visit, outcome or next follow-up…" required></textarea></div>
+        <button id="save-comment" class="primary" type="submit" disabled>Save comment</button>
+      </form>
+      <p id="comment-message" role="status" aria-live="polite"></p>
+    </section>
+    <section class="results" aria-labelledby="history-title">
+      <h2 id="history-title">Comment history</h2>
+      <p id="history-message" role="status" aria-live="polite">Loading history…</p>
+      <ol id="comment-history" aria-label="Saved comments"></ol>
+      <button id="older-comments" class="secondary" type="button" hidden>Load older comments</button>
+    </section>
+  </main>
+</body>
+</html>

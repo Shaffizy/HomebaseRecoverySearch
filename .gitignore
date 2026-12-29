@@ -1,0 +1,21 @@
+# Private borrower data and local configuration
+frontend/private-borrowers.js
+.env
+.env.*
+!.env.example
+__pycache__/
+private/
+.venv/
+*.xlsx
+
+# Runtime data and generated artifacts
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.log
+*.pyc
+.pytest_cache/
+.coverage
+htmlcov/

@@ -1,0 +1,107 @@
+"""Loopback-only development server. Static allowlist never serves private files."""
+import json
+import re
+from uuid import UUID
+from . import activity
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+from .repository import ROOT, get_repository
+
+STATIC = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/comments.js': ('comments.js', 'text/javascript; charset=utf-8'), '/styles.css': ('styles.css', 'text/css; charset=utf-8'), '/assets/homebase-logo.png': ('assets/homebase-logo.png', 'image/png'), '/assets/favicon.svg': ('assets/favicon.svg', 'image/svg+xml')}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass  # Avoid writing customer search terms to console logs.
+
+    def send_body(self, status, body, content_type='application/json; charset=utf-8'):
+        if not isinstance(body, bytes):
+            body = json.dumps(body).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        # Do not allow other websites to read the loopback customer API.
+        if self.headers.get('Host') not in ('127.0.0.1:8012', 'localhost:8012') or self.headers.get('Sec-Fetch-Site') == 'cross-site':
+            return self.send_body(403, {'error': 'Local access only.'})
+        parsed = urlsplit(self.path)
+        if re.fullmatch(r'/borrowers/[a-zA-Z0-9-]{1,64}/comments', parsed.path):
+            return self.send_body(200, (ROOT / 'frontend' / 'comments.html').read_bytes(), 'text/html; charset=utf-8')
+        if parsed.path in STATIC:
+            filename, mime = STATIC[parsed.path]
+            return self.send_body(200, (ROOT / 'frontend' / filename).read_bytes(), mime)
+        try:
+            if parsed.path == '/api/borrowers':
+                params = parse_qs(parsed.query, keep_blank_values=True)
+                query = params.get('q', [''])[0].strip()
+                page = int(params.get('page', ['1'])[0])
+                size = int(params.get('pageSize', ['25'])[0])
+                if len(query) > 100 or len(query.split()) > 8 or page < 1 or page > 100000 or not 1 <= size <= 100:
+                    return self.send_body(400, {'error': 'Use up to 100 characters, 8 name parts, and a page size from 1 to 100.'})
+                return self.send_body(200, get_repository().search(query, page, size))
+            comments_match = re.fullmatch(r'/api/borrowers/([a-zA-Z0-9-]{1,64})/comments', parsed.path)
+            if comments_match:
+                record = get_repository().get(comments_match[1])
+                if not record:
+                    return self.send_body(404, {'error': 'Borrower not found.'})
+                params = parse_qs(parsed.query)
+                before = int(params['before'][0]) if 'before' in params else None
+                if before is not None and before < 1:
+                    raise ValueError('Invalid history cursor.')
+                return self.send_body(200, activity.listing(record, before))
+            match = re.fullmatch(r'/api/borrowers/([a-zA-Z0-9-]{1,64})', parsed.path)
+            if match:
+                record = get_repository().get(match[1])
+                return self.send_body(200, record) if record else self.send_body(404, {'error': 'Borrower not found.'})
+        except ValueError:
+            return self.send_body(400, {'error': 'Invalid page or page size.'})
+        except Exception:
+            return self.send_body(503, {'error': 'Customer data is unavailable. Please try again.'})
+        self.send_body(404, {'error': 'Not found.'})
+
+    def do_POST(self):
+        if self.headers.get('Host') not in ('127.0.0.1:8012', 'localhost:8012') or self.headers.get('Sec-Fetch-Site') == 'cross-site':
+            return self.send_body(403, {'error': 'Local access only.'})
+        origin = self.headers.get('Origin')
+        if origin and origin not in ('http://127.0.0.1:8012', 'http://localhost:8012'):
+            return self.send_body(403, {'error': 'Local access only.'})
+        if self.headers.get_content_type() != 'application/json':
+            return self.send_body(415, {'error': 'JSON required.'})
+        match = re.fullmatch(r'/api/borrowers/([a-zA-Z0-9-]{1,64})/comments', urlsplit(self.path).path)
+        if not match:
+            return self.send_body(404, {'error': 'Not found.'})
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 1 <= length <= 20000:
+                raise ValueError('Comment request is too large or empty.')
+            data = json.loads(self.rfile.read(length))
+            if not isinstance(data, dict):
+                raise ValueError('Invalid comment.')
+            author = 'Recovery officer'
+            text, request_id = (data.get(k) for k in ('text','requestId'))
+            if not all(isinstance(v, str) for v in (author,text,request_id)):
+                raise ValueError('Comment and request ID are required.')
+            author, text = author.strip(), text.strip()
+            if not 1 <= len(author) <= 100 or not 1 <= len(text) <= 4000:
+                raise ValueError('Enter a comment of up to 4,000 characters.')
+            UUID(request_id)
+            record = get_repository().get(match[1])
+            if not record:
+                return self.send_body(404, {'error': 'Borrower not found.'})
+            return self.send_body(201, activity.add(record,author,text,request_id))
+        except (ValueError, UnicodeError):
+            return self.send_body(400, {'error': 'Invalid comment. Enter a comment of up to 4,000 characters.'})
+        except Exception:
+            return self.send_body(503, {'error': 'Unable to save comment. Please retry.'})
+
+
+if __name__ == '__main__':
+    print('Homebase Recovery Search: http://127.0.0.1:8012 (local development only)', flush=True)
+    ThreadingHTTPServer(('127.0.0.1', 8012), Handler).serve_forever()
