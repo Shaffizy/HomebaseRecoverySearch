@@ -394,3 +394,11 @@ message with approximately five minutes remaining rather than a blank result.
 A successful fresh bank response cannot be verified until that allowance resets.
 Pull main and restart the existing scheduled task once to load this correction;
 then let the indicated API cooldown expire before retrying.
+
+Network-access installer correction: load Microsoft.Web.Administration.dll by its
+explicit IIS path under %windir%/System32/inetsrv instead of resolving it by assembly
+name. Require 64-bit PowerShell and verify the library can instantiate ServerManager
+before stopping the site or modifying files. The failed onsite run left Recovery
+Search stopped; pulling this correction and rerunning Enable-NetworkAccess.ps1
+continues the conversion without reinstalling or changing the API/proxy secret.
+PowerShell syntax validation passed; actual IIS execution remains an onsite check.

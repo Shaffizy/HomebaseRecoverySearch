@@ -8,6 +8,13 @@ $NetworkMask = '255.255.255.0'
 $NetworkCidr = '10.10.5.0/24'
 $ProjectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 Import-Module WebAdministration
+if (-not [Environment]::Is64BitProcess) { throw 'Open 64-bit Windows PowerShell as Administrator, then run this command again.' }
+$IisAssemblyPath = Join-Path $env:windir 'System32\inetsrv\Microsoft.Web.Administration.dll'
+if (-not (Test-Path -LiteralPath $IisAssemblyPath)) { throw 'The IIS management library is missing. Install the IIS Management Scripts and Tools feature (Web-Scripting-Tools), then retry.' }
+Add-Type -Path $IisAssemblyPath
+# Verify assembly loading before stopping the site or editing configuration.
+$LibraryCheck = [Microsoft.Web.Administration.ServerManager]::new()
+$LibraryCheck.Dispose()
 $Site = Get-Website -Name $SiteName
 if (-not $Site) { throw 'Recovery Search has not been installed. No access settings were changed.' }
 $SitePath = (Resolve-Path -LiteralPath (Join-Path $ProjectRoot 'deploy\iis-site')).Path
@@ -42,7 +49,6 @@ try {
         if ($null -ne $Node) { $null = $Node.ParentNode.RemoveChild($Node) }
     }
     $ConfigXml.Save($ConfigPath)
-    Add-Type -AssemblyName Microsoft.Web.Administration
     $Manager = [Microsoft.Web.Administration.ServerManager]::new()
     try {
         $AppHost = $Manager.GetApplicationHostConfiguration()
