@@ -1,0 +1,172 @@
+# Office hosting on Windows Server
+
+This setup keeps Recovery Search running after PowerShell closes, starts it after
+server reboot and lets approved office computers use one HTTPS address. It uses:
+
+- IIS with Windows Authentication and an explicitly approved Windows group.
+- A dedicated IIS site/app pool, forwarding to loopback Waitress.
+- A Windows startup task named HomebaseRecoverySearch, running as Local Service
+  whether or not an administrator is logged on. It restarts on failure up to
+  three times, one minute apart. A persistent startup task is used, not a Python
+  console or a manually started PowerShell process.
+
+No changes have been applied to the company server from this chat. The installer
+must be run on that server by its administrator after filling in the actual
+hostname, certificate, Windows group and permitted office subnet.
+
+## 1. Have IT confirm these prerequisites
+
+- Windows Server with Python 3.12 installed **for all users**, outside a personal
+  profile, Git and an administrator account able to install this application.
+- IIS features: Web Server, Windows Authentication, URL Authorization and the
+  management console. For example, in elevated Windows PowerShell 5.1:
+
+  ```powershell
+  Install-WindowsFeature Web-Server, Web-Windows-Auth, Web-Url-Auth, Web-Mgmt-Console
+  ```
+
+- Microsoft IIS URL Rewrite and Application Request Routing (ARR), installed from
+  the official Microsoft distribution approved by IT. The script checks for them;
+  it does not download/install arbitrary executables.
+- An internal DNS hostname resolving to this server, with a matching trusted HTTPS
+  certificate and private key already in Local Computer > Personal. All officer
+  computers must trust its issuing CA. Do not bypass certificate errors.
+- An existing approved Windows security group containing the recovery officer(s).
+  A domain group is suitable; an approved local server group may also be used.
+  IIS Windows Authentication checks users before any customer data is returned.
+- The actual office IP subnet(s) allowed to connect, and connectivity from the
+  server to the approved FinTrak API. Obtain any network-firewall allowance from IT.
+
+Browser Windows sign-in may occur automatically for domain computers on the
+intranet. Otherwise the browser will request the company Windows credentials.
+There is no extra officer-name field in the app.
+
+## 2. Pull the application and install its office dependency
+
+In an elevated **Windows PowerShell 5.1** window on the company server:
+
+```powershell
+Set-Location C:\Apps\HomebaseRecoverySearch
+git pull --ff-only origin main
+# Only if .venv does not already exist:
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements-office.txt
+```
+
+Use the approved deployment folder if it differs. Do not install the startup
+runtime under an administrator's Downloads/profile. Local Service must be able
+to read the base Python installation as well as this application.
+
+## 3. Run the installer with the real company values
+
+The following values are **examples**. Replace all of them with the hostname,
+group, certificate thumbprint and office network confirmed by IT:
+
+```powershell
+.\deploy\Install-OfficeHosting.ps1 `
+  -PublicUrl 'https://recovery.company.internal' `
+  -AllowedWindowsGroup 'COMPANY\RecoveryOfficers' `
+  -CertificateThumbprint 'REPLACE_WITH_SERVER_CERTIFICATE_THUMBPRINT' `
+  -OfficeSubnet '10.10.5.0/24'
+```
+
+If organizational PowerShell policy requires signed scripts, have IT sign/approve
+this script. Do not disable the organization's execution policy.
+
+The installer prompts privately for the FinTrak API key only if the server does
+not already have private/fintrak.json. It generates an independent proxy secret,
+keeps secrets out of Git, restricts private folder access to administrators,
+SYSTEM and Local Service, and restricts the generated IIS site configuration to
+administrators, SYSTEM and its dedicated app-pool identity.
+
+It creates only the HomebaseRecoverySearch site, app pool, startup task and an
+HTTPS firewall allowance limited to the supplied office networks. ARR proxying
+is enabled at the IIS server level; other existing sites are not edited. The
+installer refuses to replace an existing site/task of the same name. Use the
+update procedure for subsequent code changes.
+
+The backend defaults to 127.0.0.1:8013 (customizable using -BackendPort). That port
+is not opened in the firewall. IIS is the only network entry point. The backend
+requires the generated proxy secret on every office-mode request and accepts
+POST requests only from the configured HTTPS origin. Windows Authentication and
+group authorization are enforced by IIS; the secret is not a browser credential.
+IIS access logs omit URL/query fields so they do not record account numbers.
+
+Wait for the installer to report that the backend is ready. It then prints the
+actual office URL. Keep the private/office-hosting.json file and generated
+ deploy/iis-site/web.config together: they contain matching proxy secrets.
+Do not rerun the configuration generator on an installed site during updates.
+
+## 4. Verify before handing the URL to officers
+
+1. On the server, run `Get-ScheduledTask -TaskName HomebaseRecoverySearch` and
+   confirm its state is Running.
+2. From a computer in the approved group, open the actual HTTPS URL. Confirm the
+   certificate is trusted, account lookup works and the Comments page opens.
+3. Confirm an unapproved/unauthenticated Windows user cannot access the site.
+4. Close PowerShell and sign out of the administrator session. Test the office URL
+   again from the officer's computer. The background task should remain running.
+5. Reboot the server during an approved maintenance window; confirm the task starts
+   and the same URL works without an administrator logging in.
+6. Confirm port 8013 is not accessible from another office computer. It is intended
+   for loopback traffic only.
+
+This IIS, AD-group, certificate, firewall and reboot verification requires the
+actual company server; it has not been performed from the development computer.
+
+## Stop, start, update and back up
+
+```powershell
+Get-ScheduledTask -TaskName HomebaseRecoverySearch
+Stop-ScheduledTask -TaskName HomebaseRecoverySearch
+Start-ScheduledTask -TaskName HomebaseRecoverySearch
+```
+
+For a code update, use an approved maintenance window, stop the task, then:
+
+```powershell
+Set-Location C:\Apps\HomebaseRecoverySearch
+Stop-ScheduledTask -TaskName HomebaseRecoverySearch
+git pull --ff-only origin main
+.\.venv\Scripts\python -m pip install -r requirements-office.txt
+Start-ScheduledTask -TaskName HomebaseRecoverySearch
+```
+
+Back up private/activity.sqlite3 after stopping the task (or use SQLite's online
+backup mechanism). Keep API/proxy configuration backups in an approved restricted
+location, never GitHub. Starting a fresh checkout without the activity database
+starts with no saved comments. All officer PCs use the server's one activity DB.
+
+## Troubleshooting
+
+- Task stops immediately: check Task Scheduler's Last Run Result/history. In a
+  maintenance window, stop the task and run `.\.venv\Scripts\python -m backend.office_server`
+  from this folder to see startup errors. After diagnosis, stop the console and
+  restart the task. Do not leave two backend instances on the same port.
+- Site returns 502: check that the task is Running and the configured backend port
+  is free and matches the IIS rewrite rule. Do not open the backend to the network.
+- Site returns 401/403: check Windows group membership, enabled Windows
+  Authentication, disabled Anonymous Authentication and the matching private proxy
+  secret. Group changes may require a new Windows sign-in.
+- Site returns 500.19: check IIS URL Rewrite/ARR/URL Authorization installation and
+  whether the server policy permits the site's authorization/rewrite configuration.
+- Browser warns about the certificate: have IT correct trust/hostname/expiry.
+- Account search is unavailable: check the server's API connectivity and its
+  private FinTrak configuration. The account-list/name-search API limitation remains.
+
+## Verification performed in development
+
+- Seven new automated tests verify the office policy denies direct/untrusted requests,
+  checks origins/hosts, serves the UI/API through the WSGI adapter, blocks private
+  paths and generates group-restricted IIS configuration without printing secrets.
+- A real local Waitress 3.0.2 HTTP smoke test passed for protected health, frontend,
+  blank API-only search and private-file rejection. It used fictional proxy
+  credentials on a temporary loopback port.
+- The PowerShell installer was parsed successfully without executing it.
+- Company IIS/AD installation, server reboot and access from a second computer
+  remain required onsite checks. The installer is prepared, not a claim of a
+  completed remote company-server deployment.
+
+References: [Waitress usage](https://docs.pylonsproject.org/projects/waitress/en/stable/usage.html),
+[Windows background task principals](https://learn.microsoft.com/powershell/module/scheduledtasks/new-scheduledtaskprincipal),
+[IIS authorization rules](https://learn.microsoft.com/en-us/iis/configuration/system.webserver/security/authorization/add).

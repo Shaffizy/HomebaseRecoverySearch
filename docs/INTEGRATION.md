@@ -166,3 +166,16 @@ remain stable and unique within the approved bank source. No shared/API comment
 write operation is performed; comments remain in the private local activity store.
 
 Current default is RECOVERY_SOURCE=api: AccountLookupRepository has no local fallback. Blank or name queries return an empty prompt, local IDs return no record, and numeric account lookups remain live. Private imported data is retained but inactive.
+
+## Office hosting
+
+backend/wsgi.py adapts the existing routes for Waitress. backend/office_server.py
+requires private/office-hosting.json and always binds loopback. IIS provides HTTPS,
+Windows Authentication and the approved group authorization. A generated proxy
+secret is overwritten by IIS on forwarded requests and checked by the backend;
+Host and POST Origin are restricted to the configured site. Never send that secret
+to the browser or check in generated deploy/iis-site/web.config.
+
+The prepared Windows installer registers a Local Service startup task, configures
+a separate IIS site/app pool and a subnet-restricted HTTPS firewall allowance.
+Use deploy/README.md. It has not been run on the company server from this chat.

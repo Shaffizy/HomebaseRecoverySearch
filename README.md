@@ -20,8 +20,9 @@ are stored locally and are not sent to the bank API.
 
 ## Stack
 
-Python 3.12, standard-library HTTP server, HTML/CSS/JavaScript and a private SQLite
-activity database. openpyxl is used only by the retained optional spreadsheet
+Python 3.12, HTML/CSS/JavaScript and a private SQLite activity database. Local
+preview uses the standard-library server; the prepared office deployment uses
+Waitress behind IIS with Windows Authentication. openpyxl is used only by the retained optional spreadsheet
 importer. The optional MSSQL adapter is not required for the current API workflow.
 
 ## Run locally or preview on the company server
@@ -55,15 +56,27 @@ Process environment variables override this file. .env.example describes the
 options, but the app does not automatically read .env files. No spreadsheet or
 recovery.sqlite3 import is needed for API-only mode.
 
-## Company-server handoff
+## Office access and automatic background startup
 
-The current server deliberately binds to 127.0.0.1:8012 and accepts only localhost
-Host values. Running it on the company server supports a preview on that server;
-it does not yet publish a site to other office computers. The standard-library
-server, authentication and shared hosting configuration need a separate deployment
-step before shared bank use. Do not simply open a firewall port or change the bind
-address to publish it. See docs/INTEGRATION.md for the API contract and remaining
-hosting work. No company-server deployment has been performed by this GitHub push.
+Use the prepared [Windows office hosting guide](deploy/README.md) and
+`deploy/Install-OfficeHosting.ps1` on the company server. The setup uses IIS HTTPS
+and Windows group access, with a loopback Waitress backend started automatically
+by Windows Task Scheduler. It runs as Local Service even after PowerShell closes
+or the administrator signs out, and is triggered again after a server reboot.
+
+The backend remains private to the server. Office computers use the configured
+HTTPS site; they do not connect to the backend port. The installer creates a
+separate site/app pool/task, validates prerequisites, configures a restricted
+firewall allowance and generates private proxy configuration. It requires the
+real internal hostname, approved Windows group, trusted server certificate and
+office subnet(s). These company values have not yet been supplied in this chat.
+
+The existing local preview command still listens at 127.0.0.1:8012. Office mode
+uses 127.0.0.1:8013 by default, requires its generated private configuration and
+rejects requests without the proxy secret. Do not just change the development
+server to 0.0.0.0. No company IIS site, startup task, certificate or firewall has
+been changed remotely; the administrator must run and verify the prepared setup
+on the actual company server.
 
 ## Private data and backups
 
@@ -98,7 +111,17 @@ See docs/PROJECT_HISTORY.md for prior implementation decisions and checks.
 
 ## Next unfinished work
 
-Add approved authentication/authorization, production service hosting and a
-reverse-proxy/HTTPS configuration for the company server. A paginated API account
+Install and verify the prepared IIS Windows-authenticated site and persistent
+startup task on the actual company server, including a second-PC access test and
+a reboot test. Configure the real Windows group, hostname, trusted certificate
+and office network in the installer. A paginated API account
 list/search endpoint is needed before implementing automatic all-account display
 or live name search. The optional MSSQL path remains unverified against a live server.
+
+Office-hosting verification: 29 automated tests discovered, 27 passed and two
+optional live-local checks skipped. Seven new tests cover host/origin restrictions,
+proxy enforcement, WSGI routing and private IIS configuration generation. A real
+Waitress 3.0.2 local HTTP smoke test passed. The PowerShell installer was syntax
+checked but not executed against IIS/Task Scheduler. Actual office sign-in, group
+authorization, DNS/TLS, firewall scope, sign-out persistence and reboot startup
+remain onsite verification steps; see deploy/README.md.

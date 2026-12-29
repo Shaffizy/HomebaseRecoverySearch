@@ -3,6 +3,7 @@ import json
 import re
 from uuid import UUID
 from . import activity
+from .hosting import AccessPolicy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -12,6 +13,11 @@ STATIC = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('inde
 
 
 class Handler(BaseHTTPRequestHandler):
+    access_policy = AccessPolicy()
+
+    def request_allowed(self):
+        return self.access_policy.allows(self.command, self.headers, self.client_address[0])
+
     def log_message(self, format, *args):
         pass  # Avoid writing customer search terms to console logs.
 
@@ -29,9 +35,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         # Do not allow other websites to read the loopback customer API.
-        if self.headers.get('Host') not in ('127.0.0.1:8012', 'localhost:8012') or self.headers.get('Sec-Fetch-Site') == 'cross-site':
+        if not self.request_allowed():
             return self.send_body(403, {'error': 'Local access only.'})
         parsed = urlsplit(self.path)
+        if parsed.path == '/health':
+            return self.send_body(200, {'status': 'ok'})
         if re.fullmatch(r'/borrowers/[a-zA-Z0-9-]{1,64}/comments', parsed.path):
             return self.send_body(200, (ROOT / 'frontend' / 'comments.html').read_bytes(), 'text/html; charset=utf-8')
         if parsed.path in STATIC:
@@ -67,10 +75,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_body(404, {'error': 'Not found.'})
 
     def do_POST(self):
-        if self.headers.get('Host') not in ('127.0.0.1:8012', 'localhost:8012') or self.headers.get('Sec-Fetch-Site') == 'cross-site':
-            return self.send_body(403, {'error': 'Local access only.'})
-        origin = self.headers.get('Origin')
-        if origin and origin not in ('http://127.0.0.1:8012', 'http://localhost:8012'):
+        if not self.request_allowed():
             return self.send_body(403, {'error': 'Local access only.'})
         if self.headers.get_content_type() != 'application/json':
             return self.send_body(415, {'error': 'JSON required.'})
