@@ -485,3 +485,5 @@ browser checks verified Excel list/name search/details; final browser verificati
 Not verified statuses on all 25 visible rows. Next onsite step remains the private
 contact-import transfer plus Enable-ExcelMode.ps1; no company-server data source
 has been changed remotely.
+
+Latest UI change: removed the Status table column and Debt status row from View details at the user's request. Contact completeness flags remain. JavaScript syntax passed; browser verification confirmed Borrower, Account number and Actions headers with three cells per row. This static frontend update needs a git pull and browser refresh on the server; no task restart is required.

@@ -51,7 +51,6 @@ async function showDetails(record) {
     }
     for (const [label, value] of [
       ['Account number', contact.account],
-      ['Debt status', contact.status],
       ...(contact.source === 'fintrak' ? [
         ['Customer code', contact.customerCode], ['Account product', contact.productName],
         ['Account balance', contact.balance], ['Currency', contact.currency],
@@ -111,11 +110,6 @@ function renderResults(data) {
       flag.title = record.detailWarning || `Missing: ${record.missingFields.join(', ')}`;
       row.firstElementChild.append(document.createElement('br'), flag);
     }
-    const statusCell = document.createElement('td');
-    const status = document.createElement('span');
-    status.className = record.status === 'In debt' ? 'status status-in-debt' : record.status === 'No debt' ? 'status status-complete' : 'status status-unconfirmed';
-    status.textContent = record.status;
-    statusCell.append(status);
     const actionCell = document.createElement('td');
     const view = document.createElement('button');
     view.type = 'button';
@@ -124,7 +118,7 @@ function renderResults(data) {
     view.setAttribute('aria-label', `View ${record.name || 'unnamed borrower'}`);
     view.addEventListener('click', () => showDetails(record));
     actionCell.append(view);
-    row.append(statusCell, actionCell);
+    row.append(actionCell);
     records.append(row);
   }
 }
