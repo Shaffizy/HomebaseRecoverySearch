@@ -17,7 +17,10 @@ let searchTimer;
 
 async function readJson(url, signal) {
   const response = await fetch(url, {signal, cache: 'no-store'});
-  if (!response.ok) throw new Error('Request failed');
+  if (!response.ok) {
+    const problem = await response.json().catch(() => ({}));
+    throw new Error(problem.retryAfter ? `${problem.error} Retry in about ${Math.ceil(problem.retryAfter / 60)} minute(s).` : 'Request failed');
+  }
   return response.json();
 }
 
@@ -70,7 +73,7 @@ async function showDetails(record) {
       details.append(row);
     }
   } catch (error) {
-    if (error.name !== 'AbortError') details.textContent = 'Unable to load contact information. Close and try again.';
+    if (error.name !== 'AbortError') details.textContent = error.message === 'Request failed' ? 'Unable to load contact information. Close and try again.' : error.message;
   }
 }
 
@@ -137,9 +140,9 @@ async function loadPage(page = 1) {
     if (controller.signal.aborted) return;
     currentPage = data.page;
     renderResults(data);
-    message.textContent = data.source === 'fintrak' && !data.prompt ? (data.mode === 'listing' ? 'Live accounts' : 'Live account lookup') : '';
+    message.textContent = data.mode === 'listing' && data.message ? data.message : data.source === 'fintrak' && !data.prompt ? (data.mode === 'listing' ? 'Live accounts' : 'Live account lookup') : '';
   } catch (error) {
-    if (error.name !== 'AbortError') message.textContent = 'Unable to load borrowers. Check the connection and press Search to retry.';
+    if (error.name !== 'AbortError') message.textContent = error.message === 'Request failed' ? 'Unable to load borrowers. Check the connection and press Search to retry.' : error.message;
   } finally {
     if (!controller.signal.aborted) resultsTable.setAttribute('aria-busy', 'false');
   }

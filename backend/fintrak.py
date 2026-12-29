@@ -1,6 +1,8 @@
 """Read-only FinTrak transport. Never expose raw customer-view fields to the UI."""
 import json
 import os
+import threading
+import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
@@ -11,6 +13,16 @@ CONFIG_PATH = Path(__file__).resolve().parents[1] / 'private' / 'fintrak.json'
 
 class FintrakError(RuntimeError):
     pass
+
+
+class FintrakRateLimit(FintrakError):
+    def __init__(self, retry_after=900):
+        self.retry_after = max(1,min(3600,int(retry_after)))
+        super().__init__('The bank API request limit was reached. Please wait before trying again.')
+
+
+_RATE_LOCK = threading.Lock()
+_RETRY_AT = 0
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -31,6 +43,11 @@ class FintrakClient:
         self.opener = opener or build_opener(NoRedirect())
 
     def _read(self, path, envelope=False):
+        global _RETRY_AT
+        with _RATE_LOCK:
+            remaining = _RETRY_AT - time.monotonic()
+        if remaining > 0:
+            raise FintrakRateLimit(int(remaining)+1)
         request = Request(self.base_url + path, headers={'x-api-key': self.api_key, 'Accept': 'application/json'}, method='GET')
         try:
             with self.opener.open(request, timeout=10) as response:
@@ -42,6 +59,15 @@ class FintrakClient:
                 raise FintrakError('FinTrak returned an unsupported response format.')
             return payload if envelope else payload['data']
         except HTTPError as error:
+            if error.code == 429:
+                try:
+                    delay = int(error.headers.get('Retry-After') or error.headers.get('RateLimit-Reset') or 900)
+                except (ValueError,TypeError,AttributeError):
+                    delay = 900
+                limited = FintrakRateLimit(delay)
+                with _RATE_LOCK:
+                    _RETRY_AT = max(_RETRY_AT,time.monotonic()+limited.retry_after)
+                raise limited from None
             messages = {401:'FinTrak rejected the API key.',403:'FinTrak denied access for this key.',404:'FinTrak endpoint or customer was not found.',503:'FinTrak integration is unavailable.'}
             raise FintrakError(messages.get(error.code, f'FinTrak returned HTTP {error.code}.')) from None
         except (URLError, TimeoutError, OSError):

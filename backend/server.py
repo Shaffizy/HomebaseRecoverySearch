@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from .repository import ROOT, get_repository
+from .fintrak import FintrakRateLimit
 
 STATIC = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/comments.js': ('comments.js', 'text/javascript; charset=utf-8'), '/styles.css': ('styles.css', 'text/css; charset=utf-8'), '/assets/homebase-logo.png': ('assets/homebase-logo.png', 'image/png'), '/assets/favicon.svg': ('assets/favicon.svg', 'image/svg+xml')}
 
@@ -68,6 +69,8 @@ class Handler(BaseHTTPRequestHandler):
             if match:
                 record = get_repository().get(match[1])
                 return self.send_body(200, record) if record else self.send_body(404, {'error': 'Borrower not found.'})
+        except FintrakRateLimit as error:
+            return self.send_body(503, {'error':str(error),'retryAfter':error.retry_after})
         except ValueError:
             return self.send_body(400, {'error': 'Invalid page or page size.'})
         except Exception:

@@ -41,7 +41,7 @@ class LiveAccountTests(unittest.TestCase):
         self.assertEqual(result['workPhone'],'work phone')
 
     def setUp(self):
-        self.client=FakeClient(); self.service=LiveAccountService(lambda:self.client); self.repo=AccountLookupRepository(FakeLocal(),self.service)
+        self.client=FakeClient(); self.service=LiveAccountService(lambda:self.client,prefetch=False); self.repo=AccountLookupRepository(FakeLocal(),self.service)
     def test_account_search_preserves_zeros_and_excludes_private_fields(self):
         data=self.repo.search('0000000123',1,25)
         self.assertEqual(self.client.calls,['0000000123'])
@@ -80,9 +80,13 @@ class LiveAccountTests(unittest.TestCase):
         self.client.customer_summary=lambda code: [{'CCode':'WRONG','CMPhone':'wrong phone'}]
         with self.assertRaises(FintrakError): self.repo.get('ft-0000000123')
 
-    def test_list_enriches_each_account_caches_and_preserves_rows_on_failure(self):
+    def test_list_does_not_wait_for_details_and_uses_completed_cache(self):
         summary_calls=[]
         self.client.customer_summary=lambda code: summary_calls.append(code) or []
+        listing=self.service.listing(1,25)
+        self.assertFalse(listing['items'][0]['detailsChecked'])
+        self.assertEqual(self.client.calls,[])
+        self.repo.get('ft-0000000123')
         listing=self.service.listing(1,25)
         self.assertTrue(listing['items'][0]['detailsChecked'])
         self.assertIn('missingFields',listing['items'][0])
@@ -93,7 +97,27 @@ class LiveAccountTests(unittest.TestCase):
         failed=self.service.listing(1,25)
         self.assertEqual(failed['total'],51)
         self.assertFalse(failed['items'][0]['detailsChecked'])
-        self.assertIn('detailWarning',failed['items'][0])
+        self.assertEqual(len(failed['items']),1)
+
+    def test_listing_uses_recent_cached_page_on_api_outage(self):
+        from unittest.mock import patch
+        original=self.service.listing(1,25)
+        expires,payload=self.service.page_cache[(1,25)]
+        self.service.page_cache[(1,25)]=(expires-121,payload)
+        self.client.list_accounts=lambda *args: (_ for _ in ()).throw(FintrakError('Unavailable'))
+        fallback=self.service.listing(1,25)
+        self.assertEqual(fallback['items'],original['items'])
+        self.assertIn('previously loaded',fallback['message'])
+
+    def test_background_queue_is_deduplicated_and_bounded(self):
+        from unittest.mock import patch
+        service=LiveAccountService(lambda:self.client)
+        with patch('threading.Thread.start'):
+            for _ in range(2):
+                for number in range(200): service.queue_details(str(number))
+        self.assertEqual(service.queue.qsize(),128)
+        self.assertEqual(len(service.pending),128)
+        self.assertEqual(self.client.calls,[])
     def test_no_result_does_not_fallback_to_local_or_drop_zeros(self):
         self.assertEqual(self.repo.search('123',1,25)['total'],0)
         self.assertEqual(self.repo.search('Fictional',1,25)['source'],'local')
@@ -127,12 +151,13 @@ class LiveAccountTests(unittest.TestCase):
             self.assertEqual(data['items'],[])
             self.assertIn('prompt',data)
         self.assertIsNone(repo.get('old-spreadsheet-record'))
-        self.assertEqual(self.client.calls,['0000000123'])
+        self.assertEqual(self.client.calls,[])
         self.assertEqual(repo.search('0000000123',1,25)['total'],1)
 
     def test_listing_omits_unnamed_records_and_rejects_invalid_identifiers(self):
         self.client.list_accounts=lambda *args: {'data':[{'customerName':'','accountNumber':'999'}], 'totalCount':1}
         self.assertEqual(self.service.listing(1,25)['items'],[])
         for account in (123,'invalid'):
+            self.service.page_cache.clear()
             self.client.list_accounts=lambda *args: {'data':[{'customerName':'Fictional','accountNumber':account,'customerCode':'TEST'}], 'totalCount':1}
             with self.assertRaises(FintrakError): self.service.listing(1,25)

@@ -2,8 +2,8 @@
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
-from .fintrak import configured_client, FintrakError
+import queue
+from .fintrak import configured_client, FintrakError, FintrakRateLimit
 from .repository import completeness
 
 
@@ -42,7 +42,7 @@ def merge_api_fields(customer, account, casa, summary=None):
 
 
 class LiveAccountService:
-    def __init__(self, client_factory=configured_client):
+    def __init__(self, client_factory=configured_client, prefetch=True):
         self.client_factory = client_factory
         self.cache = {}
         self.lock = threading.RLock()
@@ -51,6 +51,41 @@ class LiveAccountService:
         self.account_locks = [threading.RLock() for _ in range(32)]
         self.customer_locks = [threading.RLock() for _ in range(32)]
         self.customer_cache = {}
+        self.page_cache = {}
+        self.prefetch = prefetch
+        self.pending = set()
+        self.queue = queue.Queue(maxsize=128)
+        self.worker = None
+
+    def queue_details(self, account):
+        if not self.prefetch:
+            return
+        with self.lock:
+            if account in self.pending or self.queue.full():
+                return
+            self.pending.add(account)
+            self.queue.put_nowait(account)
+            if self.worker is None:
+                self.worker = threading.Thread(target=self.prefetch_loop,daemon=True,name='account-details')
+                self.worker.start()
+
+    def prefetch_loop(self):
+        while True:
+            account = self.queue.get()
+            try:
+                self.lookup(account,enrich=True)
+            except FintrakRateLimit as error:
+                # This wait is in a daemon worker, never in a browser request.
+                threading.Event().wait(error.retry_after)
+            except (FintrakError,ValueError):
+                pass
+            finally:
+                with self.lock:
+                    self.pending.discard(account)
+                self.queue.task_done()
+            # At most four upstream calls per account, spaced to reserve API
+            # capacity for interactive searches and page navigation.
+            threading.Event().wait(16)
 
     def customer_rows(self, client, method, code):
         key = (method,code)
@@ -72,7 +107,22 @@ class LiveAccountService:
             return rows
 
     def listing(self, page, page_size):
-        payload = self.client_factory().list_accounts(page, page_size)
+        key = (page,page_size)
+        with self.lock:
+            saved = self.page_cache.get(key)
+        stale = False
+        if saved and saved[0] > time.monotonic():
+            payload = saved[1]
+        else:
+            try:
+                payload = self.client_factory().list_accounts(page,page_size)
+                with self.lock:
+                    if len(self.page_cache) >= 16: self.page_cache.clear()
+                    self.page_cache[key] = (time.monotonic()+120,payload)
+            except FintrakError:
+                if not saved or saved[0]+780 < time.monotonic():
+                    raise
+                payload, stale = saved[1], True
         items = []
         seen = set()
         for row in payload['data']:
@@ -86,19 +136,19 @@ class LiveAccountService:
             seen.add(account)
             items.append({'id':'ft-'+account,'source':'fintrak','name':name,
                           'account':account,'customerCode':code,'status':'Not provided'})
-        def enrich_item(item):
-            try:
-                detail = self.lookup(item['account'],enrich=True)
-                if not detail or detail['customerCode'] != item['customerCode']:
-                    raise FintrakError('The account list and detail customer codes differ.')
-                return item | {key:detail[key] for key in ('isIncomplete','missingFields')} | {'detailsChecked':True}
-            except (FintrakError,ValueError):
-                return item | {'detailsChecked':False,'detailWarning':'Details could not be verified. Open View details to retry.'}
-        # Fetch only the requested page, not the entire account directory.
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            items = list(pool.map(enrich_item,items))
+        for item in items:
+            with self.lock:
+                cached = self.cache.get((item['account'],True))
+            detail = cached[1] if cached and cached[0] > time.monotonic() else None
+            if detail and detail['customerCode'] == item['customerCode']:
+                item.update({key:detail[key] for key in ('isIncomplete','missingFields')})
+                item['detailsChecked'] = True
+            else:
+                item['detailsChecked'] = False
+                self.queue_details(item['account'])
         return {'items':items,'total':payload['totalCount'],'page':page,
-                'pageSize':page_size,'source':'fintrak','mode':'listing'}
+                'pageSize':page_size,'source':'fintrak','mode':'listing',
+                'message':'Showing a previously loaded account page while the bank API is unavailable.' if stale else ''}
 
     def lookup(self, account, enrich=False):
         if not re.fullmatch(r'[0-9]{1,50}', account):
@@ -159,7 +209,7 @@ class LiveAccountService:
             with self.lock:
                 if len(self.cache) >= 128:
                     self.cache.clear()
-                self.cache[key] = (time.monotonic() + 30, record)
+                self.cache[key] = (time.monotonic() + (300 if enrich else 30), record)
             return dict(record) if record else None
 
 

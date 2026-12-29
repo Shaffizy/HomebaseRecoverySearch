@@ -364,3 +364,33 @@ incomplete flags and View details. The summary for the previously shown account
 also lacked phone/residence values, so adding this source does not invent them.
 Pull main and restart the HomebaseRecoverySearch scheduled task on HMB-APPSVR;
 office installation/access verification remains onsite work.
+
+## API rate-limit/loading correction (current behavior)
+
+The initial eager page enrichment exhausted FinTrak's request allowance and caused
+HTTP 429 responses. Listing now fetches only the account page on the request path;
+it does not wait for per-row detail calls. A single bounded daemon queue checks
+page accounts in the background, deduplicates pending accounts and waits 16 seconds
+between account checks. Interactive View details remains available separately.
+Cached details live for five minutes; customer responses remain cached for two
+minutes. Up to 16 account pages are cached for two minutes, with a labelled cached
+page fallback up to 15 minutes old if upstream requests fail. Caches are memory-only
+and clear on restart; no cache can provide a previously unseen page during an outage.
+
+On HTTP 429, the transport shares a process-wide cooldown using Retry-After or
+RateLimit-Reset (otherwise 15 minutes). Requests during that cooldown fail locally
+without repeatedly calling the API. The UI displays a wait estimate instead of a
+generic failure. There is no automatic browser retry loop. A background check pauses
+during the cooldown. Refresh after the displayed interval; restarting the app does
+not reset FinTrak's server-side limit. Other apps using the same API/key can still
+consume shared capacity. The queue is bounded to 128 pending accounts.
+
+Verification: 44 tests discovered, 42 passed and two optional checks skipped.
+Tests cover nonblocking page listing, completed-detail cache use, page fallback,
+bounded/deduplicated background scheduling and suppression of repeated upstream
+calls during 429 cooldown. JavaScript syntax passed. Local health returned HTTP 200;
+the live API returned 429. Browser verification showed the specific rate-limit
+message with approximately five minutes remaining rather than a blank result.
+A successful fresh bank response cannot be verified until that allowance resets.
+Pull main and restart the existing scheduled task once to load this correction;
+then let the indicated API cooldown expire before retrying.
