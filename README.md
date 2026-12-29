@@ -240,3 +240,5 @@ Both installer scripts parse successfully. No IIS installation, group creation,
 firewall change or scheduled task was executed on the development PC. Actual
 Windows sign-in, office network access and startup after sign-out/reboot remain
 onsite checks. After installation, use the update procedure instead of reinstalling.
+
+Office-IP installer correction: shortened the local group description to 31 characters (within the server's 48-character limit). PowerShell parsing and length validation passed. The failed onsite run stopped at group creation, before installing the IIS site or startup task; pull the fix and rerun the same installer command. Onsite completion remains pending.

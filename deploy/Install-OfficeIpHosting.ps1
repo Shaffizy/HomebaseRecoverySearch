@@ -21,7 +21,7 @@ $OfficerSid = ([System.Security.Principal.NTAccount]::new($OfficerWindowsLogin))
 $InstallerSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
 $GroupName = 'HomebaseRecoveryOfficers'
 if (-not (Get-LocalGroup -Name $GroupName -ErrorAction SilentlyContinue)) {
-    New-LocalGroup -Name $GroupName -Description 'Officers permitted to use Homebase Recovery Search' | Out-Null
+    New-LocalGroup -Name $GroupName -Description 'Homebase Recovery Search access' | Out-Null
 }
 foreach ($MemberSid in @($OfficerSid,$InstallerSid)) {
     $ExistingMembers = @(Get-LocalGroupMember -Group $GroupName)
