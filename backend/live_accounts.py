@@ -10,7 +10,34 @@ def clean(value):
     if value is None:
         return ''
     value = str(value).strip()
-    return '' if value.upper() == 'NULL' else value
+    return '' if value.casefold() in ('null','not supplied','not provided','n/a') else value
+
+
+def merge_api_fields(customer, account, casa):
+    """Only combine equivalent, approved fields from identity-matched responses."""
+    fields = {
+        'homePhone':('CHPhone',), 'mobilePhone':('CMphone',),
+        'email':('CPEmail','Email'), 'otherEmail':('Email2',),
+        'address':('CCOResidence',), 'employer':('CNOEmployer',),
+        'office':('CEmployAddress',), 'workPhone':('CofPhone',),
+        'contactAddress':('CCOContact',),
+        'correspondenceAddress':('CorrespondenceAddr',),
+        'registeredOffice':('RegisteredOffice',),
+    }
+    merged = {}
+    sources = {}
+    for key, aliases in fields.items():
+        merged[key] = ''
+        for label, row in (('Customer API',customer),('Account lookup API',account),('CASA API',casa)):
+            value = next((clean(row.get(alias)) for alias in aliases if clean(row.get(alias))), '')
+            if value:
+                merged[key], sources[key] = value, label
+                break
+    for key, field in (('productName','ProductName'),('balance','Balance'),('currency','Currency')):
+        merged[key] = clean(casa.get(field)) or clean(account.get(field))
+        if merged[key]: sources[key] = 'CASA API' if clean(casa.get(field)) else 'Account lookup API'
+    merged['apiFieldSources'] = sources
+    return merged
 
 
 class LiveAccountService:
@@ -75,18 +102,11 @@ class LiveAccountService:
                         raise FintrakError('API customer identity could not be matched safely.')
                     if exact:
                         customer = exact[0]
-                def contact(field):
-                    return clean(customer.get(field)) or clean(row.get(field))
                 record = {
                     'id': 'ft-' + account, 'source': 'fintrak', 'customerCode': code,
                     'name': clean(row['AccountName']), 'account': account,
-                    'homePhone': contact('CHPhone'), 'mobilePhone': contact('CMphone'),
-                    'email': contact('CPEmail') or clean(casa.get('Email')), 'otherEmail': contact('Email2'),
-                    'address': contact('CCOResidence'), 'employer': contact('CNOEmployer'),
-                    'office': contact('CEmployAddress'), 'status': 'Not provided',
-                    'productName': clean(casa.get('ProductName')),
-                    'balance': clean(casa.get('Balance')),
-                    'currency': clean(casa.get('Currency')),
+                    'status': 'Not provided',
+                    **merge_api_fields(customer,row,casa),
                 }
                 if enrich:
                     from .supplements import apply

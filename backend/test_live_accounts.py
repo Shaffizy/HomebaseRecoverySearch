@@ -1,5 +1,5 @@
 import unittest
-from .live_accounts import LiveAccountService,AccountLookupRepository
+from .live_accounts import LiveAccountService,AccountLookupRepository,merge_api_fields
 from .fintrak import FintrakError
 from .activity import identity
 
@@ -16,6 +16,29 @@ class FakeLocal:
     def get(self,id): return {'id':id}
 
 class LiveAccountTests(unittest.TestCase):
+    def test_missing_fields_merge_across_all_matched_api_sources(self):
+        result=merge_api_fields(
+            {'CMphone':'N/A','CHPhone':' customer home ','CNOEmployer':'Employer','CTID':'never expose'},
+            {'CMphone':'account mobile','CCOResidence':'account residence','ProductName':'Account product','CPEmail':'account@example.test'},
+            {'Email':'casa@example.test','CEmployAddress':'CASA employer office','Balance':0,'Currency':'NAIRA','CustomerPic':'never expose'})
+        self.assertEqual(result['homePhone'],'customer home')
+        self.assertEqual(result['mobilePhone'],'account mobile')
+        self.assertEqual(result['address'],'account residence')
+        self.assertEqual(result['office'],'CASA employer office')
+        self.assertEqual(result['email'],'account@example.test')
+        self.assertEqual(result['productName'],'Account product')
+        self.assertEqual(result['balance'],'0')
+        self.assertEqual(result['apiFieldSources']['office'],'CASA API')
+        self.assertNotIn('CTID',result)
+        self.assertNotIn('CustomerPic',result)
+
+    def test_alternate_addresses_are_separate_from_residence(self):
+        result=merge_api_fields({'CorrespondenceAddr':'Mailing only','RegisteredOffice':'Company office','CofPhone':'work phone'}, {}, {})
+        self.assertEqual(result['address'],'')
+        self.assertEqual(result['correspondenceAddress'],'Mailing only')
+        self.assertEqual(result['registeredOffice'],'Company office')
+        self.assertEqual(result['workPhone'],'work phone')
+
     def setUp(self):
         self.client=FakeClient(); self.service=LiveAccountService(lambda:self.client); self.repo=AccountLookupRepository(FakeLocal(),self.service)
     def test_account_search_preserves_zeros_and_excludes_private_fields(self):

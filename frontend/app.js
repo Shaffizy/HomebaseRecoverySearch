@@ -54,6 +54,12 @@ async function showDetails(record) {
       ['Email', contact.email], ['Other email', contact.otherEmail],
       ['Residential address', contact.address], ['Employer', contact.employer],
       ['Employer address', contact.office],
+      ...[
+        ['Work phone', contact.workPhone],
+        ['Contact address', contact.contactAddress],
+        ['Correspondence address', contact.correspondenceAddress],
+        ['Registered office', contact.registeredOffice],
+      ].filter(([, value]) => value),
     ]) {
       const row = document.createElement('div');
       const term = document.createElement('dt');

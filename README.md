@@ -312,3 +312,26 @@ Missing-info check: the API and retained Excel match for the account shown in th
 latest screenshot both lacked phone/address/employer fields; the matching Excel
 record had only email available. The app cannot fill fields absent from both
 sources. This check did not overwrite the API or alter the workbook/import.
+
+## Combining details from API lookups
+
+View details uses accountLookup(accountNumber), validates the customer code, and
+reads customers/{code} plus casa?customerCode={code}. Only the exact CASA account
+and matching customer are merged. Equivalent approved contact fields now fall
+back across all three responses, with customer contact values taking priority,
+then accountLookup, then CASA. NULL, N/A, Not supplied and Not provided are treated
+as missing. CASA product/balance/currency fall back to accountLookup when absent;
+zero balances are retained. The optional Excel supplement is applied last.
+Work phone, contact address, correspondence address and registered office appear
+when provided, under separate labels; mailing/business addresses are not inferred
+to be the residence. Unrelated identity and biometric fields remain excluded.
+The details response includes source labels for supplied API fields.
+
+Verification: 39 tests discovered, 37 passed and two optional checks skipped.
+New tests cover cross-endpoint fallback, placeholder values, zero balances,
+field filtering and keeping address types distinct. JavaScript syntax passed.
+A live WSGI request for the screenshot account returned HTTP 200 using customer
+and CASA fields; its phone, residential address and employer fields were still
+missing in all three upstream responses. No missing values were fabricated.
+After pulling this update on the office server, restart the existing
+HomebaseRecoverySearch scheduled task to load the Python changes and clear caches.
