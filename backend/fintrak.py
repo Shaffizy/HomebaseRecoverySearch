@@ -58,6 +58,9 @@ class FintrakClient:
     def customer(self, code):
         return self._read('/api/fintrak/customers/' + quote(self._code(code), safe=''))
 
+    def customer_summary(self, code):
+        return self._read('/api/fintrak/customers/' + quote(self._code(code), safe='') + '/summary')
+
     def accounts(self, code):
         return self._read('/api/fintrak/casa?' + urlencode({'customerCode': self._code(code)}))
 

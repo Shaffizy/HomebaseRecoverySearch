@@ -93,6 +93,13 @@ function renderResults(data) {
       cell.textContent = value;
       row.append(cell);
     }
+    if (record.isIncomplete || record.detailWarning) {
+      const flag = document.createElement('small');
+      flag.className = 'status status-incomplete';
+      flag.textContent = record.detailWarning ? 'Details unavailable' : 'Incomplete information';
+      flag.title = record.detailWarning || `Missing: ${record.missingFields.join(', ')}`;
+      row.firstElementChild.append(document.createElement('br'), flag);
+    }
     const statusCell = document.createElement('td');
     const status = document.createElement('span');
     status.className = record.source === 'fintrak' ? 'status status-unconfirmed' : 'status status-in-debt';

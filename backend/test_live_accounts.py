@@ -7,6 +7,7 @@ class FakeClient:
     def __init__(self): self.calls=[]; self.rows=[{'ProductAcctNo':'0000000123','AccountName':'Fictional Customer','CCode':'TEST01','CMphone':'00000000000','CPEmail':'fictional@example.com','CTID':'never expose','CustomerPic':'never expose'}]
     def account_lookup(self,account): self.calls.append(account); return self.rows if account=='0000000123' else []
     def customer(self,code): return [{'CCode':code,'CNOEmployer':'Fictional Employer','CEmployAddress':'Fictional Office','CustomerSign':'never expose'}]
+    def customer_summary(self,code): return []
     def accounts(self,code): return [{'ProductAcctNo':'0000000123','CustCode':code,'ProductName':'Fictional savings','Balance':0,'Currency':'NGN','ApprovedBy':'never expose'}]
     def list_accounts(self,page,page_size):
         return {'data':[{'customerName':'Fictional Customer','customerCode':'TEST01','accountNumber':'0000000123','privateField':'never expose'}], 'totalCount':51,'page':page,'pageSize':page_size}
@@ -63,8 +64,36 @@ class LiveAccountTests(unittest.TestCase):
         self.client.accounts=lambda code: [{'ProductAcctNo':'999','CustCode':code,'Balance':999}]
         self.assertEqual(self.repo.get('ft-0000000123')['balance'],'')
         self.service.cache.clear()
+        self.service.customer_cache.clear()
         self.client.accounts=lambda code: [{'ProductAcctNo':'0000000123','CustCode':'OTHER','Balance':999}]
         with self.assertRaises(FintrakError): self.repo.get('ft-0000000123')
+
+    def test_summary_fills_missing_fields_and_checks_identity(self):
+        self.client.rows[0]['CMphone']=''
+        self.client.customer_summary=lambda code: [{'CCode':code,'CMPhone':'summary phone','CCOResidence':'summary residence','CDOB':'never expose'}]
+        result=self.repo.get('ft-0000000123')
+        self.assertEqual(result['mobilePhone'],'summary phone')
+        self.assertEqual(result['address'],'summary residence')
+        self.assertEqual(result['apiFieldSources']['mobilePhone'],'Customer summary API')
+        self.assertNotIn('CDOB',result)
+        self.service.cache.clear();self.service.customer_cache.clear()
+        self.client.customer_summary=lambda code: [{'CCode':'WRONG','CMPhone':'wrong phone'}]
+        with self.assertRaises(FintrakError): self.repo.get('ft-0000000123')
+
+    def test_list_enriches_each_account_caches_and_preserves_rows_on_failure(self):
+        summary_calls=[]
+        self.client.customer_summary=lambda code: summary_calls.append(code) or []
+        listing=self.service.listing(1,25)
+        self.assertTrue(listing['items'][0]['detailsChecked'])
+        self.assertIn('missingFields',listing['items'][0])
+        self.repo.get('ft-0000000123')
+        self.assertEqual(summary_calls,['TEST01'])
+        self.service.cache.clear()
+        self.client.account_lookup=lambda account: (_ for _ in ()).throw(FintrakError('Unavailable'))
+        failed=self.service.listing(1,25)
+        self.assertEqual(failed['total'],51)
+        self.assertFalse(failed['items'][0]['detailsChecked'])
+        self.assertIn('detailWarning',failed['items'][0])
     def test_no_result_does_not_fallback_to_local_or_drop_zeros(self):
         self.assertEqual(self.repo.search('123',1,25)['total'],0)
         self.assertEqual(self.repo.search('Fictional',1,25)['source'],'local')
@@ -98,7 +127,7 @@ class LiveAccountTests(unittest.TestCase):
             self.assertEqual(data['items'],[])
             self.assertIn('prompt',data)
         self.assertIsNone(repo.get('old-spreadsheet-record'))
-        self.assertEqual(self.client.calls,[])
+        self.assertEqual(self.client.calls,['0000000123'])
         self.assertEqual(repo.search('0000000123',1,25)['total'],1)
 
     def test_listing_omits_unnamed_records_and_rejects_invalid_identifiers(self):

@@ -335,3 +335,32 @@ and CASA fields; its phone, residential address and employer fields were still
 missing in all three upstream responses. No missing values were fabricated.
 After pulling this update on the office server, restart the existing
 HomebaseRecoverySearch scheduled task to load the Python changes and clear caches.
+
+## Check details for each account on the table page
+
+The account list now checks each displayed account through accountLookup, confirms
+its customer code, and reads all three customer detail sources: customers/{cCode},
+customers/{cCode}/summary and casa?customerCode={cCode}. The summary's CMPhone
+spelling is mapped alongside CMphone. Each response must match the requested
+customer; CASA data must also match the exact account. Only approved contact and
+account fields are retained in the customer-response cache or returned to the UI;
+date of birth and identity/biometric fields are not used.
+
+The backend enriches only the requested page with up to four concurrent account
+lookups. Detail cache lifetime is 30 seconds; customer-scoped responses are reused
+for 120 seconds across that customer's accounts, with bounded caches and fixed
+account/customer locks. View details uses the enriched cache. Missing fields are
+flagged in the borrower cell. Upstream failures keep the table row visible with
+Details unavailable, rather than presenting a failed lookup as a confirmed blank.
+The app does not bulk-download all 5,260 detail records in the background. API rate
+limits/outages can still delay a page or mark individual rows unavailable.
+
+Verification: 41 tests discovered, 39 passed, two optional checks skipped. New
+checks cover the encoded summary URL, summary-only contact fields and CMPhone,
+summary identity conflicts, per-row enrichment, failure flags and cache reuse.
+JavaScript syntax passed. A live first-page request checked all 25 accounts with
+no unavailable rows in about 4.8 seconds. Browser verification confirmed the
+incomplete flags and View details. The summary for the previously shown account
+also lacked phone/residence values, so adding this source does not invent them.
+Pull main and restart the HomebaseRecoverySearch scheduled task on HMB-APPSVR;
+office installation/access verification remains onsite work.

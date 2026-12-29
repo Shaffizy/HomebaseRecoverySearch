@@ -2,6 +2,7 @@
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from .fintrak import configured_client, FintrakError
 from .repository import completeness
 
@@ -13,10 +14,10 @@ def clean(value):
     return '' if value.casefold() in ('null','not supplied','not provided','n/a') else value
 
 
-def merge_api_fields(customer, account, casa):
+def merge_api_fields(customer, account, casa, summary=None):
     """Only combine equivalent, approved fields from identity-matched responses."""
     fields = {
-        'homePhone':('CHPhone',), 'mobilePhone':('CMphone',),
+        'homePhone':('CHPhone',), 'mobilePhone':('CMphone','CMPhone'),
         'email':('CPEmail','Email'), 'otherEmail':('Email2',),
         'address':('CCOResidence',), 'employer':('CNOEmployer',),
         'office':('CEmployAddress',), 'workPhone':('CofPhone',),
@@ -28,7 +29,7 @@ def merge_api_fields(customer, account, casa):
     sources = {}
     for key, aliases in fields.items():
         merged[key] = ''
-        for label, row in (('Customer API',customer),('Account lookup API',account),('CASA API',casa)):
+        for label, row in (('Customer API',customer),('Customer summary API',summary or {}),('Account lookup API',account),('CASA API',casa)):
             value = next((clean(row.get(alias)) for alias in aliases if clean(row.get(alias))), '')
             if value:
                 merged[key], sources[key] = value, label
@@ -45,6 +46,30 @@ class LiveAccountService:
         self.client_factory = client_factory
         self.cache = {}
         self.lock = threading.RLock()
+        # Serialize repeated lookups of the same account without blocking all
+        # other accounts during upstream network requests. Fixed-size locks.
+        self.account_locks = [threading.RLock() for _ in range(32)]
+        self.customer_locks = [threading.RLock() for _ in range(32)]
+        self.customer_cache = {}
+
+    def customer_rows(self, client, method, code):
+        key = (method,code)
+        with self.customer_locks[hash(code) % len(self.customer_locks)]:
+            with self.lock:
+                cached = self.customer_cache.get(key)
+            if cached and cached[0] > time.monotonic():
+                return cached[1]
+            rows = getattr(client,method)(code)
+            allowed = {'CCode','CustCode','ProductAcctNo','CHPhone','CMphone','CMPhone',
+                       'CPEmail','Email','Email2','CCOResidence','CNOEmployer',
+                       'CEmployAddress','CofPhone','CCOContact','CorrespondenceAddr',
+                       'RegisteredOffice','ProductName','Balance','Currency'}
+            rows = [{key:value for key,value in row.items() if key in allowed} for row in rows]
+            with self.lock:
+                if len(self.customer_cache) >= 512:
+                    self.customer_cache.clear()
+                self.customer_cache[key] = (time.monotonic()+120,rows)
+            return rows
 
     def listing(self, page, page_size):
         payload = self.client_factory().list_accounts(page, page_size)
@@ -61,6 +86,17 @@ class LiveAccountService:
             seen.add(account)
             items.append({'id':'ft-'+account,'source':'fintrak','name':name,
                           'account':account,'customerCode':code,'status':'Not provided'})
+        def enrich_item(item):
+            try:
+                detail = self.lookup(item['account'],enrich=True)
+                if not detail or detail['customerCode'] != item['customerCode']:
+                    raise FintrakError('The account list and detail customer codes differ.')
+                return item | {key:detail[key] for key in ('isIncomplete','missingFields')} | {'detailsChecked':True}
+            except (FintrakError,ValueError):
+                return item | {'detailsChecked':False,'detailWarning':'Details could not be verified. Open View details to retry.'}
+        # Fetch only the requested page, not the entire account directory.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            items = list(pool.map(enrich_item,items))
         return {'items':items,'total':payload['totalCount'],'page':page,
                 'pageSize':page_size,'source':'fintrak','mode':'listing'}
 
@@ -68,9 +104,10 @@ class LiveAccountService:
         if not re.fullmatch(r'[0-9]{1,50}', account):
             raise ValueError('Account number must contain 1 to 50 digits.')
         key = (account, enrich)
-        with self.lock:
+        with self.account_locks[hash(account) % len(self.account_locks)]:
             now = time.monotonic()
-            cached = self.cache.get(key)
+            with self.lock:
+                cached = self.cache.get(key)
             if cached and cached[0] > now:
                 return dict(cached[1]) if cached[1] else None
             client = self.client_factory()
@@ -89,32 +126,40 @@ class LiveAccountService:
                     raise FintrakError('Customer code is missing from the account response.')
                 customer = {}
                 casa = {}
+                summary = {}
                 if enrich:
-                    accounts = client.accounts(code)
+                    accounts = self.customer_rows(client,'accounts',code)
                     exact_accounts = [r for r in accounts if isinstance(r.get('ProductAcctNo'), str) and r['ProductAcctNo'].strip() == account]
                     if len(exact_accounts) > 1 or any(clean(r.get('CustCode')) != code for r in exact_accounts):
                         raise FintrakError('API account identity could not be matched safely.')
                     if exact_accounts:
                         casa = exact_accounts[0]
-                    customers = client.customer(code)
+                    customers = self.customer_rows(client,'customer',code)
                     exact = [r for r in customers if clean(r.get('CCode')) == code]
                     if len(exact) > 1 or (customers and not exact):
                         raise FintrakError('API customer identity could not be matched safely.')
                     if exact:
                         customer = exact[0]
+                    summaries = self.customer_rows(client,'customer_summary',code)
+                    exact_summary = [r for r in summaries if clean(r.get('CCode')) == code]
+                    if len(exact_summary) > 1 or (summaries and not exact_summary):
+                        raise FintrakError('API customer summary identity could not be matched safely.')
+                    if exact_summary:
+                        summary = exact_summary[0]
                 record = {
                     'id': 'ft-' + account, 'source': 'fintrak', 'customerCode': code,
                     'name': clean(row['AccountName']), 'account': account,
                     'status': 'Not provided',
-                    **merge_api_fields(customer,row,casa),
+                    **merge_api_fields(customer,row,casa,summary),
                 }
                 if enrich:
                     from .supplements import apply
                     record = apply(record)
                 record.update(completeness(record))
-            if len(self.cache) >= 128:
-                self.cache.clear()
-            self.cache[key] = (time.monotonic() + 30, record)
+            with self.lock:
+                if len(self.cache) >= 128:
+                    self.cache.clear()
+                self.cache[key] = (time.monotonic() + 30, record)
             return dict(record) if record else None
 
 

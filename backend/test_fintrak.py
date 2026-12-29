@@ -29,6 +29,8 @@ class FintrakTests(unittest.TestCase):
         self.assertEqual(client.customer('00/12'),[])
         self.assertTrue(opener.request.full_url.endswith('/api/fintrak/customers/00%2F12'))
         self.assertEqual(opener.request.get_header('X-api-key'),'fictional-secret')
+        client.customer_summary('00/12')
+        self.assertTrue(opener.request.full_url.endswith('/api/fintrak/customers/00%2F12/summary'))
         client.accounts('0012 &')
         self.assertIn('customerCode=0012+%26',opener.request.full_url)
         client.account_lookup('0012345678')
