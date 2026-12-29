@@ -8,6 +8,8 @@ class FakeClient:
     def account_lookup(self,account): self.calls.append(account); return self.rows if account=='0000000123' else []
     def customer(self,code): return [{'CCode':code,'CNOEmployer':'Fictional Employer','CEmployAddress':'Fictional Office','CustomerSign':'never expose'}]
     def accounts(self,code): return [{'ProductAcctNo':'0000000123','CustCode':code,'ProductName':'Fictional savings','Balance':0,'Currency':'NGN','ApprovedBy':'never expose'}]
+    def list_accounts(self,page,page_size):
+        return {'data':[{'customerName':'Fictional Customer','customerCode':'TEST01','accountNumber':'0000000123','privateField':'never expose'}], 'totalCount':51,'page':page,'pageSize':page_size}
 
 class FakeLocal:
     def search(self,*args): return {'source':'local','items':[],'total':0}
@@ -60,9 +62,14 @@ class LiveAccountTests(unittest.TestCase):
         self.assertEqual(identity(a),identity(b))
         self.assertNotEqual(identity(a),identity(a|{'source':'spreadsheet'}))
 
-    def test_api_only_has_no_imported_list_name_search_or_old_details(self):
+    def test_api_only_lists_live_accounts_but_has_no_imported_name_search_or_old_details(self):
         repo=AccountLookupRepository(service=self.service)
-        for query in ('','Fictional Customer'):
+        listing=repo.search('',2,25)
+        self.assertEqual(listing['page'],2)
+        self.assertEqual(listing['total'],51)
+        self.assertEqual(listing['items'][0]['account'],'0000000123')
+        self.assertNotIn('privateField',listing['items'][0])
+        for query in ('Fictional Customer',):
             data=repo.search(query,1,25)
             self.assertEqual(data['total'],0)
             self.assertEqual(data['items'],[])
@@ -70,3 +77,10 @@ class LiveAccountTests(unittest.TestCase):
         self.assertIsNone(repo.get('old-spreadsheet-record'))
         self.assertEqual(self.client.calls,[])
         self.assertEqual(repo.search('0000000123',1,25)['total'],1)
+
+    def test_listing_omits_unnamed_records_and_rejects_invalid_identifiers(self):
+        self.client.list_accounts=lambda *args: {'data':[{'customerName':'','accountNumber':'999'}], 'totalCount':1}
+        self.assertEqual(self.service.listing(1,25)['items'],[])
+        for account in (123,'invalid'):
+            self.client.list_accounts=lambda *args: {'data':[{'customerName':'Fictional','accountNumber':account,'customerCode':'TEST'}], 'totalCount':1}
+            with self.assertRaises(FintrakError): self.service.listing(1,25)

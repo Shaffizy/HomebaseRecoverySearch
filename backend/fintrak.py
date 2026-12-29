@@ -30,7 +30,7 @@ class FintrakClient:
         self.api_key = api_key
         self.opener = opener or build_opener(NoRedirect())
 
-    def _read(self, path):
+    def _read(self, path, envelope=False):
         request = Request(self.base_url + path, headers={'x-api-key': self.api_key, 'Accept': 'application/json'}, method='GET')
         try:
             with self.opener.open(request, timeout=10) as response:
@@ -40,7 +40,7 @@ class FintrakClient:
             payload = json.loads(raw)
             if not isinstance(payload, dict) or payload.get('success') is not True or not isinstance(payload.get('data'), list) or not all(isinstance(v, dict) for v in payload['data']):
                 raise FintrakError('FinTrak returned an unsupported response format.')
-            return payload['data']
+            return payload if envelope else payload['data']
         except HTTPError as error:
             messages = {401:'FinTrak rejected the API key.',403:'FinTrak denied access for this key.',404:'FinTrak endpoint or customer was not found.',503:'FinTrak integration is unavailable.'}
             raise FintrakError(messages.get(error.code, f'FinTrak returned HTTP {error.code}.')) from None
@@ -64,6 +64,17 @@ class FintrakClient:
 
     def account_lookup(self, account_number):
         return self._read('/api/fintrak/accountLookup?' + urlencode({'accountNumber': self._code(account_number)}))
+
+    def list_accounts(self, page, page_size):
+        if type(page) is not int or not 1 <= page <= 21474836 or type(page_size) is not int or not 1 <= page_size <= 100:
+            raise ValueError('Invalid account pagination.')
+        result = self._read('/api/fintrak/accounts?' + urlencode({'page':page,'pageSize':page_size}), envelope=True)
+        if (type(result.get('totalCount')) is not int or result['totalCount'] < 0
+                or type(result.get('page')) is not int or result['page'] != page
+                or type(result.get('pageSize')) is not int or result['pageSize'] != page_size
+                or len(result['data']) > page_size or len(result['data']) > result['totalCount']):
+            raise FintrakError('FinTrak returned invalid account pagination.')
+        return result
 
 
 def configured_client():

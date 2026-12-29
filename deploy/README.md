@@ -159,7 +159,7 @@ starts with no saved comments. All officer PCs use the server's one activity DB.
   whether the server policy permits the site's authorization/rewrite configuration.
 - Browser warns about the certificate: have IT correct trust/hostname/expiry.
 - Account search is unavailable: check the server's API connectivity and its
-  private FinTrak configuration. The account-list/name-search API limitation remains.
+  private FinTrak configuration. The name-search API limitation remains.
 
 ## Verification performed in development
 

@@ -2,11 +2,13 @@
 
 Account-number lookup for Homebase recovery officers, using the approved FinTrak
 read API. Enter the full account number, including leading zeros, to view customer
-contact details. The application starts with an empty search screen.
+contact details. The application opens with a paginated live account table.
 
 ## Implemented
 
 - Live exact account lookup through the Python backend; no API key in the browser.
+- The opening table reads /api/fintrak/accounts with server-side pagination (25
+  accounts per page). Clear restores the live list. No spreadsheet data is used.
 - Details also read the repaired CASA customer-account endpoint, matching both
   account number and customer code, to show account product, balance and currency.
   Account balance is not labelled as an outstanding loan amount.
@@ -17,8 +19,9 @@ contact details. The application starts with an empty search screen.
 - API-only mode by default. Spreadsheet records are disabled and not shipped.
 
 The API does not supply a verified debt status: live results show Not provided.
-It currently has no all-account listing or name-search endpoint, so the initial
-screen cannot display all accounts. All customer lookups are read-only; comments
+The account-list endpoint supplies names and account/customer identifiers; it does
+not yet support searching by name. Account search remains exact and preserves
+leading zeros. All customer lookups are read-only; comments
 are stored locally and are not sent to the bank API.
 
 ## Stack
@@ -113,7 +116,7 @@ requires the separately held legacy database; do not enable that flag on a fresh
 API-only checkout.
 
 The existing app was checked through the browser for account lookup, populated
-contact details, comments navigation, Clear and an empty API-only opening screen.
+contact details, comments navigation, Clear and the API-only search screen. The opening screen now lists live accounts.
 See docs/PROJECT_HISTORY.md for prior implementation decisions and checks.
 
 ## Next unfinished work
@@ -121,9 +124,8 @@ See docs/PROJECT_HISTORY.md for prior implementation decisions and checks.
 Install and verify the prepared IIS Windows-authenticated site and persistent
 startup task on the actual company server, including a second-PC access test and
 a reboot test. Configure the real Windows group, hostname, trusted certificate
-and office network in the installer. A paginated API account
-list/search endpoint is needed before implementing automatic all-account display
-or live name search. The optional MSSQL path remains unverified against a live server.
+and office network in the installer. A name-search API parameter is needed before
+implementing live name search. The optional MSSQL path remains unverified against a live server.
 
 Office-hosting verification: 29 automated tests discovered, 27 passed and two
 optional live-local checks skipped. Seven new tests cover host/origin restrictions,
@@ -137,6 +139,13 @@ Existing-runtime/CASA update verification: 30 tests discovered, 28 passed and tw
 optional checks skipped. The PowerShell installer parses successfully. A live
 request through the WSGI borrower-details endpoint returned HTTP 200 with CASA
 product/balance fields and filtered unrelated upstream fields. The current CASA
-documentation still requires customerCode; it does not offer an all-account list
-or name search. Runtime ACL changes, IIS access and startup after sign-out/reboot
+documentation still requires customerCode; account listing now uses the separate
+/api/fintrak/accounts endpoint. Runtime ACL changes, IIS access and startup after sign-out/reboot
 still require verification on HMB-APPSVR; no server settings were changed locally.
+
+Account-list verification: 32 tests discovered, 30 passed, two optional checks
+skipped. Live /accounts returned 25 rows and totalCount 5260. Browser checks
+passed for the opening live table, page 2, exact account lookup, CASA details and
+Clear restoring page 1. Unnamed rows are omitted; totals and pagination reflect
+the upstream account total, so a page may contain fewer visible rows. Names are
+not used as identifiers. Only approved list fields reach the browser.

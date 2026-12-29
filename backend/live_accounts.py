@@ -1,4 +1,4 @@
-"""Live exact account lookups alongside the existing local name search."""
+"""Paginated live account listing and exact account lookups."""
 import re
 import threading
 import time
@@ -18,6 +18,24 @@ class LiveAccountService:
         self.client_factory = client_factory
         self.cache = {}
         self.lock = threading.RLock()
+
+    def listing(self, page, page_size):
+        payload = self.client_factory().list_accounts(page, page_size)
+        items = []
+        seen = set()
+        for row in payload['data']:
+            name = clean(row.get('customerName'))
+            account = row.get('accountNumber')
+            code = clean(row.get('customerCode'))
+            if not name:
+                continue
+            if not isinstance(account, str) or not re.fullmatch(r'[0-9]{1,50}', account) or not code or len(code) > 50 or account in seen:
+                raise FintrakError('FinTrak returned an invalid or duplicate account identifier.')
+            seen.add(account)
+            items.append({'id':'ft-'+account,'source':'fintrak','name':name,
+                          'account':account,'customerCode':code,'status':'Not provided'})
+        return {'items':items,'total':payload['totalCount'],'page':page,
+                'pageSize':page_size,'source':'fintrak','mode':'listing'}
 
     def lookup(self, account, enrich=False):
         if not re.fullmatch(r'[0-9]{1,50}', account):
@@ -86,6 +104,8 @@ class AccountLookupRepository:
         self.service = service
 
     def search(self, query, page, page_size):
+        if not query.strip() and self.local is None:
+            return self.service.listing(page, page_size)
         account = re.sub(r'[\s-]', '', query)
         if account and re.fullmatch(r'[0-9]+', account):
             if len(account) > 50:

@@ -11,6 +11,18 @@ class Opener:
         return io.BytesIO(json.dumps(self.payload).encode())
 
 class FintrakTests(unittest.TestCase):
+    def test_list_accounts_preserves_pagination_and_validates_metadata(self):
+        opener=Opener({'success':True,'data':[],'totalCount':100,'page':2,'pageSize':25})
+        client=FintrakClient('http://example.test','fictional-secret',opener)
+        self.assertEqual(client.list_accounts(2,25)['totalCount'],100)
+        self.assertTrue(opener.request.full_url.endswith('/api/fintrak/accounts?page=2&pageSize=25'))
+        for field,value in [('totalCount',True),('page',1),('pageSize',100)]:
+            original=opener.payload[field]
+            opener.payload[field]=value
+            with self.assertRaises(FintrakError): client.list_accounts(2,25)
+            opener.payload[field]=original
+        with self.assertRaises(ValueError): client.list_accounts(1,101)
+
     def test_private_header_and_encoded_code(self):
         opener=Opener({'success':True,'data':[],'count':0})
         client=FintrakClient('http://example.test','fictional-secret',opener)

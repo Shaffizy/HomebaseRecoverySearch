@@ -65,7 +65,8 @@ async function showDetails(record) {
 
 function renderResults(data) {
   records.replaceChildren();
-  count.textContent = data.prompt ? '' : `${data.total.toLocaleString()} ${data.total === 1 ? 'customer' : 'customers'} found`;
+  const noun = data.mode === 'listing' ? 'account' : 'customer';
+  count.textContent = data.prompt ? '' : `${data.total.toLocaleString()} ${noun}${data.total === 1 ? '' : 's'} found`;
   emptyState.querySelector('h3').textContent = data.prompt || 'No matching account';
   emptyState.querySelector('p').textContent = data.message || 'Check the full account number, including all leading zeros.';
   document.querySelector('.pagination').hidden = data.total <= data.pageSize;
@@ -118,7 +119,7 @@ async function loadPage(page = 1) {
     if (controller.signal.aborted) return;
     currentPage = data.page;
     renderResults(data);
-    message.textContent = data.source === 'fintrak' && !data.prompt ? 'Live account lookup' : '';
+    message.textContent = data.source === 'fintrak' && !data.prompt ? (data.mode === 'listing' ? 'Live accounts' : 'Live account lookup') : '';
   } catch (error) {
     if (error.name !== 'AbortError') message.textContent = 'Unable to load borrowers. Check the connection and press Search to retry.';
   } finally {
