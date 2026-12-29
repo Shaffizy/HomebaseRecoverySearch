@@ -43,7 +43,14 @@ class LiveAccountService:
                 if not code or len(code) > 50:
                     raise FintrakError('Customer code is missing from the account response.')
                 customer = {}
+                casa = {}
                 if enrich:
+                    accounts = client.accounts(code)
+                    exact_accounts = [r for r in accounts if isinstance(r.get('ProductAcctNo'), str) and r['ProductAcctNo'].strip() == account]
+                    if len(exact_accounts) > 1 or any(clean(r.get('CustCode')) != code for r in exact_accounts):
+                        raise FintrakError('API account identity could not be matched safely.')
+                    if exact_accounts:
+                        casa = exact_accounts[0]
                     customers = client.customer(code)
                     exact = [r for r in customers if clean(r.get('CCode')) == code]
                     if len(exact) > 1 or (customers and not exact):
@@ -56,9 +63,12 @@ class LiveAccountService:
                     'id': 'ft-' + account, 'source': 'fintrak', 'customerCode': code,
                     'name': clean(row['AccountName']), 'account': account,
                     'homePhone': contact('CHPhone'), 'mobilePhone': contact('CMphone'),
-                    'email': contact('CPEmail'), 'otherEmail': contact('Email2'),
+                    'email': contact('CPEmail') or clean(casa.get('Email')), 'otherEmail': contact('Email2'),
                     'address': contact('CCOResidence'), 'employer': contact('CNOEmployer'),
                     'office': contact('CEmployAddress'), 'status': 'Not provided',
+                    'productName': clean(casa.get('ProductName')),
+                    'balance': clean(casa.get('Balance')),
+                    'currency': clean(casa.get('Currency')),
                 }
                 record.update(completeness(record))
             if len(self.cache) >= 128:

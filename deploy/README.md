@@ -16,8 +16,9 @@ hostname, certificate, Windows group and permitted office subnet.
 
 ## 1. Have IT confirm these prerequisites
 
-- Windows Server with Python 3.12 installed **for all users**, outside a personal
-  profile, Git and an administrator account able to install this application.
+- Windows Server with a working Python installation, Git and an administrator
+  account able to install this application. The existing per-user Python can be
+  reused; no reinstall is required.
 - IIS features: Web Server, Windows Authentication, URL Authorization and the
   management console. For example, in elevated Windows PowerShell 5.1:
 
@@ -53,9 +54,15 @@ python -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements-office.txt
 ```
 
-Use the approved deployment folder if it differs. Do not install the startup
-runtime under an administrator's Downloads/profile. Local Service must be able
-to read the base Python installation as well as this application.
+Use the approved deployment folder if it differs. The installer detects the base
+Python used by .venv and grants Local Service read/execute access to that runtime.
+For a per-user installation, it grants non-inherited traverse access on parent
+directories, not recursive read access to the user's profile. It preserves existing
+ACL entries and does not grant runtime write access. Keep that Python installation
+and profile on the server: uninstalling Python or removing the profile breaks the
+background task. Encrypted/private runtime files or explicit deny permissions may
+still prevent startup; the protected health check verifies actual task startup.
+Permission reference: [Microsoft icacls](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/icacls).
 
 ## 3. Run the installer with the real company values
 

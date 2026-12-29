@@ -7,6 +7,9 @@ contact details. The application starts with an empty search screen.
 ## Implemented
 
 - Live exact account lookup through the Python backend; no API key in the browser.
+- Details also read the repaired CASA customer-account endpoint, matching both
+  account number and customer code, to show account product, balance and currency.
+  Account balance is not labelled as an outstanding loan amount.
 - Customer name, account/customer code, phones, emails, residence and employer details.
 - Search as you type, loading/no-match/error states, and missing-information warnings.
 - Borrower comments on a separate page, with saved dates/times shown in Lagos time.
@@ -63,6 +66,10 @@ Use the prepared [Windows office hosting guide](deploy/README.md) and
 and Windows group access, with a loopback Waitress backend started automatically
 by Windows Task Scheduler. It runs as Local Service even after PowerShell closes
 or the administrator signs out, and is triggered again after a server reboot.
+The installer reuses the existing .venv and its base Python, including Python in
+an administrator's profile. It grants runtime read/execute and parent-directory
+traverse permissions to Local Service; another Python installation is not needed.
+The existing Python installation must remain in place.
 
 The backend remains private to the server. Office computers use the configured
 HTTPS site; they do not connect to the backend port. The installer creates a
@@ -125,3 +132,11 @@ Waitress 3.0.2 local HTTP smoke test passed. The PowerShell installer was syntax
 checked but not executed against IIS/Task Scheduler. Actual office sign-in, group
 authorization, DNS/TLS, firewall scope, sign-out persistence and reboot startup
 remain onsite verification steps; see deploy/README.md.
+
+Existing-runtime/CASA update verification: 30 tests discovered, 28 passed and two
+optional checks skipped. The PowerShell installer parses successfully. A live
+request through the WSGI borrower-details endpoint returned HTTP 200 with CASA
+product/balance fields and filtered unrelated upstream fields. The current CASA
+documentation still requires customerCode; it does not offer an all-account list
+or name search. Runtime ACL changes, IIS access and startup after sign-out/reboot
+still require verification on HMB-APPSVR; no server settings were changed locally.

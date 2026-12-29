@@ -38,7 +38,11 @@ if (-not (Test-Path -LiteralPath $PythonExe)) { throw 'Create .venv and install 
 & $PythonExe -c 'import waitress'
 if ($LASTEXITCODE -ne 0) { throw 'Install requirements-office.txt in .venv first.' }
 $BasePython = (& $PythonExe -c 'import sys; print(sys.base_prefix)').Trim()
-if ($BasePython -like '*\Users\*') { throw 'Use a Python installation for all users, outside a personal profile, so Local Service can run it after sign-out.' }
+if ($LASTEXITCODE -ne 0 -or -not $BasePython -or -not (Test-Path -LiteralPath (Join-Path $BasePython 'python.exe'))) {
+    throw 'The existing virtual environment has no working base Python installation. Recreate .venv first.'
+}
+$BasePython = (Resolve-Path -LiteralPath $BasePython).Path
+if ($BasePython -eq [System.IO.Path]::GetPathRoot($BasePython)) { throw 'The Python runtime must be in its own directory.' }
 Import-Module WebAdministration
 if (-not (Get-WebGlobalModule | Where-Object Name -eq 'RewriteModule')) { throw 'IIS URL Rewrite is missing. Ask IT to install the official module first.' }
 try { $null = Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name enabled }
@@ -53,6 +57,19 @@ $null = ([System.Security.Principal.NTAccount]::new($AllowedWindowsGroup)).Trans
 if (Get-Website -Name $SiteName -ErrorAction SilentlyContinue) { throw 'The site already exists. Use the update instructions; do not rotate its configuration during an update.' }
 if (Get-ScheduledTask -TaskName $SiteName -ErrorAction SilentlyContinue) { throw 'The startup task already exists. Use the update instructions.' }
 if (Get-NetTCPConnection -LocalPort $BackendPort -State Listen -ErrorAction SilentlyContinue) { throw "Port $BackendPort is already in use. Choose a free backend port." }
+
+# Reuse the existing runtime, including a per-user installation. Grant only
+# runtime read/execute and non-inherited traverse on its parent directories.
+# Never grant recursive read access to an administrator's whole profile.
+& icacls.exe $BasePython /grant '*S-1-5-19:(OI)(CI)(RX)' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not grant Local Service read/execute access to the Python runtime.' }
+$RuntimeParent = [System.IO.Directory]::GetParent($BasePython)
+while ($null -ne $RuntimeParent -and $RuntimeParent.Parent -ne $null) {
+    & icacls.exe $RuntimeParent.FullName /grant '*S-1-5-19:(X)' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not grant Local Service traverse access through $($RuntimeParent.FullName)." }
+    $RuntimeParent = $RuntimeParent.Parent
+}
+Write-Host "Using existing Python runtime: $BasePython"
 
 function Set-RestrictedDirectoryAcl([string]$Path, [bool]$ForIis) {
     $Acl = [System.Security.AccessControl.DirectorySecurity]::new()

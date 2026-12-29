@@ -43,6 +43,8 @@ async function showDetails(record) {
     completenessNote.textContent = `Incomplete information. Missing: ${contact.missingFields.join(', ')}.`;
     for (const [label, value] of [
       ['Account number', contact.account], ['Customer code', contact.customerCode],
+      ['Account product', contact.productName], ['Account balance', contact.balance],
+      ['Currency', contact.currency],
       ['Home phone', contact.homePhone], ['Mobile phone', contact.mobilePhone],
       ['Email', contact.email], ['Other email', contact.otherEmail],
       ['Residential address', contact.address], ['Employer', contact.employer],

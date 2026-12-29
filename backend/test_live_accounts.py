@@ -7,6 +7,7 @@ class FakeClient:
     def __init__(self): self.calls=[]; self.rows=[{'ProductAcctNo':'0000000123','AccountName':'Fictional Customer','CCode':'TEST01','CMphone':'00000000000','CPEmail':'fictional@example.com','CTID':'never expose','CustomerPic':'never expose'}]
     def account_lookup(self,account): self.calls.append(account); return self.rows if account=='0000000123' else []
     def customer(self,code): return [{'CCode':code,'CNOEmployer':'Fictional Employer','CEmployAddress':'Fictional Office','CustomerSign':'never expose'}]
+    def accounts(self,code): return [{'ProductAcctNo':'0000000123','CustCode':code,'ProductName':'Fictional savings','Balance':0,'Currency':'NGN','ApprovedBy':'never expose'}]
 
 class FakeLocal:
     def search(self,*args): return {'source':'local','items':[],'total':0}
@@ -29,6 +30,16 @@ class LiveAccountTests(unittest.TestCase):
         self.assertEqual(result['office'],'Fictional Office')
         self.assertNotIn('CustomerSign',result)
         self.assertNotIn('CTID',result)
+        self.assertEqual(result['balance'],'0')
+        self.assertEqual(result['productName'],'Fictional savings')
+        self.assertNotIn('ApprovedBy',result)
+
+    def test_casa_ignores_other_accounts_and_rejects_identity_conflicts(self):
+        self.client.accounts=lambda code: [{'ProductAcctNo':'999','CustCode':code,'Balance':999}]
+        self.assertEqual(self.repo.get('ft-0000000123')['balance'],'')
+        self.service.cache.clear()
+        self.client.accounts=lambda code: [{'ProductAcctNo':'0000000123','CustCode':'OTHER','Balance':999}]
+        with self.assertRaises(FintrakError): self.repo.get('ft-0000000123')
     def test_no_result_does_not_fallback_to_local_or_drop_zeros(self):
         self.assertEqual(self.repo.search('123',1,25)['total'],0)
         self.assertEqual(self.repo.search('Fictional',1,25)['source'],'local')
