@@ -13,9 +13,9 @@ class DirectoryClient:
     def list_accounts(self,page,size):
         self.calls.append((page,size))
         return {'totalCount':3,'data':[
-            {'accountNumber':'0000000001','customerName':'Ada Okafor','customerCode':'TEST1','privateField':'excluded'},
-            {'accountNumber':'0000000002','customerName':'Okafor Ada','customerCode':'TEST2'},
-            {'accountNumber':'0000000003','customerName':'Adanna Bello','customerCode':'TEST3'}]}
+            {'accountNumber':'0000000001','customerName':'Ada Okafor','customerCode':'TEST1','privateField':'excluded','accountBalance':-100},
+            {'accountNumber':'0000000002','customerName':'Okafor Ada','customerCode':'TEST2','accountBalance':0},
+            {'accountNumber':'0000000003','customerName':'Adanna Bello','customerCode':'TEST3','accountBalance':100}]}
 
 
 class DirectoryTests(unittest.TestCase):
@@ -30,8 +30,41 @@ class DirectoryTests(unittest.TestCase):
             self.assertNotIn('privateField',search('ada',1,25,path)['items'][0])
             service=LiveAccountService(lambda: (_ for _ in ()).throw(AssertionError('No API search calls')))
             repository=AccountLookupRepository(service=service,directory_path=path)
-            self.assertEqual(repository.search('Ada',1,1)['total'],3)
-            self.assertEqual(len(repository.search('Ada',2,1)['items']),1)
+            self.assertEqual(repository.search('Ada',1,1,'all')['total'],3)
+            self.assertEqual(len(repository.search('Ada',2,1,'all')['items']),1)
+
+    def test_debit_default_credit_zero_and_hidden_figures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'directory.sqlite3'
+            refresh(DirectoryClient(),path)
+            service=LiveAccountService(lambda: (_ for _ in ()).throw(AssertionError('No detail API on list')))
+            repository=AccountLookupRepository(service=service,directory_path=path)
+            debit=repository.search('',1,25)
+            self.assertEqual(debit['total'],1)
+            self.assertEqual(debit['items'][0]['accountPosition'],'Debit')
+            credit=repository.search('',1,25,'credit')
+            self.assertEqual(credit['total'],2)
+            self.assertTrue(all(row['accountPosition']=='Credit' for row in credit['items']))
+            self.assertEqual(repository.search('',1,25,'all')['total'],3)
+            for row in debit['items']+credit['items']:
+                self.assertNotIn('balance',row)
+                self.assertNotIn('accountBalance',row)
+            with self.assertRaises(ValueError): repository.search('',1,25,'invalid')
+
+    def test_missing_balance_is_unverified_in_all_and_not_assumed_credit(self):
+        class Missing(DirectoryClient):
+            def list_accounts(self,*args):
+                payload=super().list_accounts(*args)
+                payload['data'][-1]['accountBalance']=None
+                return payload
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'directory.sqlite3'
+            refresh(Missing(),path)
+            self.assertEqual(search('',1,25,path,'credit')['total'],1)
+            all_rows=search('',1,25,path,'all')
+            self.assertEqual(all_rows['total'],3)
+            self.assertEqual(sum(row['accountPosition']=='Unverified' for row in all_rows['items']),1)
+            self.assertTrue(all_rows['asOf'])
 
     def test_failed_refresh_preserves_previous_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:

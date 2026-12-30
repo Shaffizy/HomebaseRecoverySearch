@@ -473,6 +473,26 @@ button:disabled {
 }
 
 /* Contact completeness flags */
+.account-filter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.account-filter select {
+  font: inherit;
+  color: var(--color-ink);
+  background: white;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+
+.account-filter[hidden] {
+  display: none;
+}
+
 dialog.balance-negative {
   background: #fff1f2;
   border-left: 6px solid #dc2626;

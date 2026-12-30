@@ -1,5 +1,11 @@
 # Office hosting on Windows Server
 
+**Latest table behavior:** Debit accounts by default, with Credit/All filters.
+No balance figure appears in the table; details remain click-only. Pull main
+and run `deploy/Enable-ApiMode.ps1` once to refresh the API directory with the new
+accountBalance classification. The UI displays its update time; refresh it again
+when current positions are required. The saved API key must be valid.
+
 **Latest data choice:** API account table, name/account search and customer/CASA
 details only after View details is clicked. On the installed server, pull main
 and run `deploy/Enable-ApiMode.ps1` once to prepare the private identifier search

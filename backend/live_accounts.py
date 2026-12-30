@@ -2,9 +2,9 @@
 import re
 import threading
 import time
-from decimal import Decimal, InvalidOperation
 from .fintrak import configured_client, FintrakError
 from .repository import completeness
+from .balances import balance_tone
 from .account_directory import PATH as DIRECTORY_PATH, search as search_directory
 
 
@@ -13,17 +13,6 @@ def clean(value):
         return ''
     value = str(value).strip()
     return '' if value.casefold() in ('null','not supplied','not provided','n/a') else value
-
-
-def balance_tone(value):
-    value = clean(value)
-    if not re.fullmatch(r'[+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?',value):
-        return 'unknown'
-    try:
-        amount=Decimal(value.replace(',',''))
-        return 'negative' if amount < 0 else 'nonnegative'
-    except InvalidOperation:
-        return 'unknown'
 
 
 def merge_api_fields(customer, account, casa, summary=None):
@@ -206,7 +195,11 @@ class AccountLookupRepository:
         self.service = service
         self.directory_path = directory_path
 
-    def search(self, query, page, page_size):
+    def search(self, query, page, page_size, position='debit'):
+        if self.local is None and self.directory_path is not None:
+            result = search_directory(query,page,page_size,self.directory_path,position)
+            if result is not None:
+                return result
         if not query.strip() and self.local is None:
             result = self.service.listing(page, page_size)
             result['searchByName'] = self.directory_path is not None and self.directory_path.exists()

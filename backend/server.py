@@ -52,9 +52,12 @@ class Handler(BaseHTTPRequestHandler):
                 query = params.get('q', [''])[0].strip()
                 page = int(params.get('page', ['1'])[0])
                 size = int(params.get('pageSize', ['25'])[0])
+                position = params.get('position',['debit'])[0]
+                if position not in ('debit','credit','all'):
+                    return self.send_body(400, {'error':'Choose Debit, Credit or All.'})
                 if len(query) > 100 or len(query.split()) > 8 or page < 1 or page > 100000 or not 1 <= size <= 100:
                     return self.send_body(400, {'error': 'Use up to 100 characters, 8 name parts, and a page size from 1 to 100.'})
-                return self.send_body(200, get_repository().search(query, page, size))
+                return self.send_body(200, get_repository().search(query, page, size, position))
             comments_match = re.fullmatch(r'/api/borrowers/([a-zA-Z0-9-]{1,64})/comments', parsed.path)
             if comments_match:
                 record = get_repository().get(comments_match[1])

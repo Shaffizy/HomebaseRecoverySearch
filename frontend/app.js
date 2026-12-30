@@ -9,6 +9,7 @@ const message = document.querySelector('#request-message');
 const previous = document.querySelector('#previous-page');
 const next = document.querySelector('#next-page');
 const pageLabel = document.querySelector('#page-label');
+const positionSelect = document.querySelector('#account-position');
 let currentPage = 1;
 let activeQuery = '';
 let listController;
@@ -87,6 +88,9 @@ async function showDetails(record) {
 }
 
 function renderResults(data) {
+  document.querySelector('#position-filter').hidden = !data.positionFilter;
+  document.querySelector('#position-heading').hidden = !data.positionFilter;
+  if (data.position) positionSelect.value = data.position;
   const live = data.source === 'fintrak';
   const namesAllowed = !live || data.searchByName;
   document.querySelector('label[for="search"]').textContent = namesAllowed ? 'Name or account number' : 'Account number';
@@ -96,8 +100,8 @@ function renderResults(data) {
   records.replaceChildren();
   const noun = live ? 'account' : 'borrower';
   count.textContent = data.prompt ? '' : `${data.total.toLocaleString()} ${noun}${data.total === 1 ? '' : 's'} found`;
-  emptyState.querySelector('h3').textContent = data.prompt || (live ? 'No matching account' : 'No matching borrower');
-  emptyState.querySelector('p').textContent = data.message || (live ? 'Check the full account number, including all leading zeros.' : 'Try fewer name parts or check the spelling.');
+  emptyState.querySelector('h3').textContent = data.prompt || (data.positionFilter ? `No matching ${data.position === 'all' ? '' : data.position + ' '}accounts` : live ? 'No matching account' : 'No matching borrower');
+  emptyState.querySelector('p').textContent = data.message || (data.positionFilter ? 'Try another name or account number, or choose All accounts.' : live ? 'Check the full account number, including all leading zeros.' : 'Try fewer name parts or check the spelling.');
   document.querySelector('.pagination').hidden = data.total <= data.pageSize;
   resultsTable.hidden = data.items.length === 0;
   emptyState.hidden = data.items.length > 0;
@@ -117,6 +121,14 @@ function renderResults(data) {
       flag.textContent = record.detailWarning ? 'Details unavailable' : 'Incomplete information';
       flag.title = record.detailWarning || `Missing: ${record.missingFields.join(', ')}`;
       row.firstElementChild.append(document.createElement('br'), flag);
+    }
+    if (data.positionFilter) {
+      const cell = document.createElement('td');
+      const indicator = document.createElement('span');
+      indicator.className = `status ${record.accountPosition === 'Debit' ? 'status-in-debt' : record.accountPosition === 'Credit' ? 'status-complete' : 'status-unconfirmed'}`;
+      indicator.textContent = record.accountPosition || 'Unverified';
+      cell.append(indicator);
+      row.append(cell);
     }
     const actionCell = document.createElement('td');
     const view = document.createElement('button');
@@ -146,12 +158,13 @@ async function loadPage(page = 1) {
   message.textContent = 'Searching…';
   resultsTable.setAttribute('aria-busy', 'true');
   try {
-    const params = new URLSearchParams({q: activeQuery, page, pageSize: 25});
+    const params = new URLSearchParams({q: activeQuery, page, pageSize: 25, position: positionSelect.value});
     const data = await readJson(`/api/borrowers?${params}`, controller.signal);
     if (controller.signal.aborted) return;
     currentPage = data.page;
     renderResults(data);
     message.textContent = data.mode === 'listing' && data.message ? data.message : data.source === 'fintrak' && !data.prompt ? (data.mode === 'listing' ? 'Live accounts' : data.searchByName ? 'Account search results' : 'Live account lookup') : '';
+    if (data.asOf) message.textContent = `Account positions updated ${new Date(data.asOf).toLocaleString('en-GB', {timeZone: 'Africa/Lagos'})}. View details checks the selected account.`;
   } catch (error) {
     if (error.name !== 'AbortError') message.textContent = error.message === 'Request failed' ? 'Unable to load borrowers. Check the connection and press Search to retry.' : error.message;
   } finally {
@@ -188,6 +201,7 @@ form.addEventListener('reset', () => {
 });
 previous.addEventListener('click', () => loadPage(currentPage - 1));
 next.addEventListener('click', () => loadPage(currentPage + 1));
+positionSelect.addEventListener('change', () => loadPage(1));
 document.querySelector('#close-dialog').addEventListener('click', () => dialog.close());
 document.querySelector('#done-dialog').addEventListener('click', () => dialog.close());
 dialog.addEventListener('click', event => {

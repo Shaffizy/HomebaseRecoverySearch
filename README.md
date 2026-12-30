@@ -1,10 +1,11 @@
 # Homebase Recovery Search
 
-Current workflow: the table uses the API account list. Search by name or account
-number using a private index of API account identifiers; customer/CASA details
-load only after View details is clicked. No background detail prefetch runs.
-Status is hidden. Inside View details, negative account balances tint the dialog
-red, zero/positive balances tint it green, and missing/invalid balances stay neutral.
+Current workflow: the API account list supplies a private searchable directory.
+The table opens on Debit accounts by default, with Credit and All filters, and
+shows Debit/Credit labels rather than balance figures. Search works by name or
+account number within the selected filter. Customer/CASA details load only on
+View details; negative balances tint that dialog red, zero/positive green, and
+missing/invalid balances remain neutral. The table shows the directory update time.
 The Excel import remains available as an alternative mode.
 
 ## Retained API capabilities (optional mode)
@@ -552,3 +553,49 @@ search, Clear, hidden status and a green zero-balance detail dialog. Negative an
 unknown tones were tested with fictional values, not by scanning customer balances.
 Local preview is in API mode. Company-server activation still requires the commands
 above with its valid API key; the new setup was not run remotely.
+
+## Debit-first table with Credit/All filters (latest)
+
+The account-list API now supplies accountBalance. The private directory refresh
+reads that field and stores only its sign classification (debit, credit, unknown),
+not the numeric amount. The new balance_side column is used for global counts,
+pagination and search, rather than filtering only the current 25-row API page.
+Default HTTP requests select Debit; negative balances classify as Debit and zero
+or positive balances classify as Credit per the user's chosen rule. Missing or
+invalid values are Unverified and appear only in All; they are never assumed Credit.
+The table has a Debit / Credit column with red/green labels and no balance amount.
+View details retains the numeric balance and its sign-based background.
+
+Name and account-number search work inside the selected filter. Clear clears the
+query but keeps the filter; changing the filter starts at page 1. The index now
+serves blank-query table pages too, so opening/paging/searching the directory makes
+no customer/CASA/summary calls. View details remains the only detail fetch action.
+This is a snapshot of the selected account's balance sign, not a verified aggregate
+loan classification across the customer's other accounts. The update timestamp
+is shown explicitly. It does not update automatically as bank balances change.
+
+After pulling the new version, refresh the existing identifier directory once and
+restart via the existing API-mode script (valid server API key required):
+
+```powershell
+Set-Location C:\Apps\HomebaseRecoverySearch
+git pull --ff-only origin main
+.\deploy\Enable-ApiMode.ps1
+```
+
+An older directory without balance_side shows an explicit refresh instruction
+instead of silently treating unknown accounts as Credit or claiming no debit
+accounts exist. Refresh again when up-to-date positions are needed. It currently
+requires 53 list-page requests per refresh; avoid repeated refreshes during an API
+cooldown. A future API-side Debit/Credit filter would enable more efficient live
+filtered pagination. Existing identity-conflict exclusions and duplicate handling
+are preserved. Current refresh: 498 Debit and 4,748 Credit/zero accounts among
+5,246 unambiguous accounts; five conflicting account identities remain for IT review.
+
+Verification: 56 tests discovered, 54 passed and two optional checks skipped.
+Tests cover default Debit, Credit including zero, All including unknown positions,
+combined name/account filters, totals/pagination, no numeric balance in table JSON,
+neutral missing values and invalid filter handling. JavaScript syntax passed.
+Browser checks confirmed all 25 default rows labelled Debit, Credit/All counts,
+and a real Debit detail dialog with a red background. No detail requests run in
+bulk. Company-server activation still requires the refresh command above.
