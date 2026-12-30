@@ -101,3 +101,23 @@ test('identity mismatch shows refresh guidance without opening comment navigatio
   assert.equal(app.el('#open-history').hidden, true);
   assert.equal(app.requests.length, 2);
 });
+
+test('the sideways-scroll instruction appears only when the visible table overflows', () => {
+  const app = setup();
+  const table = app.el('#results-table');
+  table.hidden = false;
+  table.clientWidth = 500;
+  table.scrollWidth = 900;
+  vm.runInContext('updateTableScrollHint()', app.context);
+  assert.equal(app.el('#table-scroll-hint').hidden, false);
+  assert.equal(table.tabIndex, 0);
+  assert.equal(table['aria-describedby'], 'table-scroll-hint');
+  table.clientWidth = 900;
+  vm.runInContext('updateTableScrollHint()', app.context);
+  assert.equal(app.el('#table-scroll-hint').hidden, true);
+  assert.equal(table.tabIndex, -1);
+  table.clientWidth = 500;
+  table.hidden = true;
+  vm.runInContext('updateTableScrollHint()', app.context);
+  assert.equal(app.el('#table-scroll-hint').hidden, true);
+});

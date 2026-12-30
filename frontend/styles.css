@@ -357,6 +357,23 @@ h3 {
   border: 1px solid var(--color-line);
   border-radius: 10px;
   background: white;
+  scrollbar-width: none;
+}
+
+.table-scroll::-webkit-scrollbar {
+  height: 0;
+}
+
+.table-scroll:focus-visible {
+  outline-offset: -2px;
+}
+
+.table-scroll-hint {
+  padding: 12px 22px;
+  color: #737b87;
+  font-size: 12px;
+  line-height: 1.5;
+  border-top: 1px solid #edf0f2;
 }
 
 table {

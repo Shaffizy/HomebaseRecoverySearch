@@ -744,3 +744,22 @@ task, then refresh the browser. No schema change or directory refresh is require
 for these fixes. The bank-response validation corrections apply on subsequent
 ordinary detail requests and the next explicit directory refresh. Onsite rollout
 still needs to be performed on HMB-APPSVR.
+
+## Sideways-scroll instruction (latest)
+
+The user clarified that only the horizontal scrollbar under the wide table should
+be hidden, not Previous/Next pagination. Native horizontal scrolling remains
+available. A short Scroll sideways to view all columns instruction appears only
+when the visible table overflows its container; a ResizeObserver keeps it in sync
+with layout changes. An overflowing table is keyboard-focusable and references
+the hint for assistive technology; Left/Right arrows scroll it. Page/vertical
+scrollbars and pagination remain unchanged. Loading hides the old hint.
+
+Verification: four frontend interaction tests passed, including overflow/no-overflow
+and hidden-table states. JavaScript syntax passed. Browser checks confirmed the
+hint on the compact layout and successful keyboard horizontal scrolling. Earlier
+backend verification remains 65 tests discovered, 63 passed and two optional checks
+skipped. No customer data was changed. This hint change is static; when deploying
+it together with the preceding debtor-only backend fixes, pull main and restart
+the existing scheduled task once, then refresh the browser. No directory download
+or migration is required.

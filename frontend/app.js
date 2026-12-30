@@ -11,6 +11,7 @@ const next = document.querySelector('#next-page');
 const pageLabel = document.querySelector('#page-label');
 const positionSelect = document.querySelector('#account-position');
 const sortSelect = document.querySelector('#account-sort');
+const tableScrollHint = document.querySelector('#table-scroll-hint');
 let currentPage = 1;
 let activeQuery = '';
 let listController;
@@ -99,6 +100,13 @@ function updateSortOptions(position, selectedSort = sortSelect.value) {
   sortSelect.querySelector('[value="balance-desc"]').textContent = debit ? 'Debt: high to low' : 'Balance: high to low';
 }
 
+function updateTableScrollHint() {
+  const overflowing = !resultsTable.hidden && resultsTable.scrollWidth > resultsTable.clientWidth + 1;
+  tableScrollHint.hidden = !overflowing;
+  resultsTable.tabIndex = overflowing ? 0 : -1;
+  resultsTable.setAttribute('aria-describedby', overflowing ? 'table-scroll-hint' : '');
+}
+
 function renderResults(data) {
   resultsTable.classList.toggle('with-balances', Boolean(data.positionFilter));
   document.querySelector('#sort-filter').hidden = !data.positionFilter;
@@ -165,6 +173,7 @@ function renderResults(data) {
     row.append(actionCell);
     records.append(row);
   }
+  updateTableScrollHint();
 }
 
 async function loadPage(page = 1) {
@@ -174,6 +183,7 @@ async function loadPage(page = 1) {
   listController = controller;
   records.replaceChildren();
   resultsTable.hidden = true;
+  tableScrollHint.hidden = true;
   emptyState.hidden = true;
   previous.disabled = true;
   next.disabled = true;
@@ -238,6 +248,9 @@ dialog.addEventListener('click', event => {
   }
 });
 dialog.addEventListener('close', () => detailController?.abort());
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(updateTableScrollHint).observe(resultsTable);
+}
 loadPage();
 
 // The borrower has a separate comments page, rather than a nested dialog.
