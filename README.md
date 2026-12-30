@@ -1,7 +1,7 @@
 # Homebase Recovery Search
 
 Current workflow: the API account list supplies a private searchable directory.
-The table opens on Debit accounts by default, with Credit and All filters, and
+The table opens on Debit accounts by default, ordered highest debt first, with Credit and All filters, and
 shows Debit/Credit labels rather than balance figures. Search works by name or
 account number within the selected filter. Customer/CASA details load only on
 View details; negative balances tint that dialog red, zero/positive green, and
@@ -599,3 +599,46 @@ neutral missing values and invalid filter handling. JavaScript syntax passed.
 Browser checks confirmed all 25 default rows labelled Debit, Credit/All counts,
 and a real Debit detail dialog with a red background. No detail requests run in
 bulk. Company-server activation still requires the refresh command above.
+
+## UI refinement and highest-debt ordering (latest)
+
+The Homebase logo, red palette, DM Sans and responsive header/sidebar remain.
+Search/results cards now share border, radius, spacing and shadow treatments.
+The compact account filter sits alongside the results heading/count rather than
+stretching above the table. Table headers, separators, row spacing, account-number
+alignment, action buttons, badges and pagination are consistent. Detail dialogs
+have clearer spacing and a constrained height; red/green balance backgrounds remain.
+Comments load the same DM Sans font. Keyboard outlines remain on interactive
+controls; the main anchor target no longer draws a large outline across the page.
+
+Debit accounts are now ranked from greatest amount owed to smallest (most negative
+balance first), including across result pages and name-search results. All shows
+debits first using the same rank, followed by Credit and unknown records. Credit
+records retain name ordering. Exact account-number matches remain first for an
+account-number query. The selected filter is unchanged by Clear. A small Highest
+debt first indicator makes the ordering visible without displaying amounts.
+
+The API transport parses JSON decimal values as Decimal. During directory refresh,
+negative amounts are compared as exact decimals and assigned a stable integer rank;
+only that rank is saved, not the numeric balances. Leading-zero account IDs and
+stable tie ordering are preserved. New directory schema requires a one-time refresh:
+
+```powershell
+Set-Location C:\Apps\HomebaseRecoverySearch
+git pull --ff-only origin main
+.\deploy\Enable-ApiMode.ps1
+```
+
+Older directories show a refresh instruction rather than a misleading unsorted
+highest-debt claim. The existing valid API key is required. As before, directory
+positions and ranks describe the displayed snapshot time; refresh when current
+positions/order are needed. Details still fetch the selected account on click.
+
+Verification: 57 tests discovered, 55 passed and two optional checks skipped.
+The added sort test verifies large close decimal amounts, stable cross-page order,
+search ordering and rank-only storage. JavaScript syntax passed. Live directory
+refresh succeeded. HTTP verification confirmed correct ordering across 50 rows
+on two Debit pages and no numeric balance fields in the table response. Browser
+visual review confirmed the updated cards, compact filter, typography/table layout
+and Highest debt first indicator at the available compact viewport. Server rollout
+remains the pull/refresh command above; no company-server process was changed here.

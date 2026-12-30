@@ -26,9 +26,8 @@
         <button class="secondary" type="reset">Clear</button>
       </form>
     </section>
-    <section class="results" aria-labelledby="results-title">
-      <div id="position-filter" class="account-filter" hidden><label for="account-position">Show accounts</label><select id="account-position"><option value="debit" selected>Debit</option><option value="credit">Credit</option><option value="all">All accounts</option></select></div>
-      <div class="results-heading"><h2 id="results-title">Search results</h2><span id="result-count" role="status" aria-live="polite"></span></div>
+    <section class="results account-results" aria-labelledby="results-title">
+      <div class="results-heading"><div class="results-summary"><h2 id="results-title">Search results</h2><span id="result-count" role="status" aria-live="polite"></span></div><div class="results-controls"><span id="sort-description" class="sort-description" hidden>Highest debt first</span><div id="position-filter" class="account-filter" hidden><label for="account-position">Show</label><select id="account-position" aria-label="Show accounts"><option value="debit" selected>Debit accounts</option><option value="credit">Credit accounts</option><option value="all">All accounts</option></select></div></div></div>
       <div id="empty-state" class="empty-state" hidden><h3>No matching borrowers</h3><p>Try fewer name parts or check the account number.</p></div>
       <p id="request-message" role="status" aria-live="polite"></p>
       <div id="results-table" class="table-scroll" hidden>

@@ -1,6 +1,7 @@
 """Private searchable snapshot of API account identifiers, not customer details."""
 import json
 import sqlite3
+from decimal import Decimal
 from datetime import datetime, timezone
 from contextlib import closing
 from pathlib import Path
@@ -19,11 +20,12 @@ def refresh(client, path=PATH):
         raise ValueError('An account-directory refresh is already pending. Check the previous import before retrying.')
     try:
         with closing(sqlite3.connect(pending)) as db, db:
-            db.execute('CREATE TABLE accounts (account TEXT PRIMARY KEY, name TEXT NOT NULL, customer_code TEXT NOT NULL, search_name TEXT NOT NULL, balance_side TEXT NOT NULL)')
+            db.execute('CREATE TABLE accounts (account TEXT PRIMARY KEY, name TEXT NOT NULL, customer_code TEXT NOT NULL, search_name TEXT NOT NULL, balance_side TEXT NOT NULL, debt_rank INTEGER NOT NULL DEFAULT 0)')
             db.execute('CREATE TABLE ambiguous_accounts (account TEXT PRIMARY KEY)')
             db.execute('CREATE TABLE metadata (refreshed_at TEXT NOT NULL)')
             db.execute('CREATE INDEX ix_account_name ON accounts(search_name,account)')
             page,total,seen,stored,duplicates=1,None,0,0,0
+            debit_amounts={}
             while True:
                 payload=client.list_accounts(page,100)
                 if total is None: total=payload['totalCount']
@@ -41,11 +43,13 @@ def refresh(client, path=PATH):
                     try:
                         tone=balance_tone(row.get('accountBalance'))
                         side={'negative':'debit','nonnegative':'credit'}.get(tone,'unknown')
-                        db.execute('INSERT INTO accounts VALUES (?,?,?,?,?)',(account,name,code,' '+normalize(name),side))
+                        db.execute('INSERT INTO accounts (account,name,customer_code,search_name,balance_side) VALUES (?,?,?,?,?)',(account,name,code,' '+normalize(name),side))
+                        if side == 'debit': debit_amounts[account]=Decimal(str(row['accountBalance']).replace(',',''))
                     except sqlite3.IntegrityError:
                         previous=db.execute('SELECT name,customer_code FROM accounts WHERE account=?',(account,)).fetchone()
                         if previous != (name,code):
                             db.execute('DELETE FROM accounts WHERE account=?',(account,))
+                            debit_amounts.pop(account,None)
                             db.execute('INSERT INTO ambiguous_accounts VALUES (?)',(account,))
                             stored-=1
                             continue
@@ -57,6 +61,11 @@ def refresh(client, path=PATH):
                 if not payload['data'] or page>=10000:
                     raise FintrakError('Incomplete account directory; existing search data was preserved.')
                 page+=1
+            # Exact decimal ranking: retain only the order, never the balance
+            # amount, in the private searchable account snapshot.
+            ranked=sorted(debit_amounts,key=lambda account:(debit_amounts[account],account))
+            db.executemany('UPDATE accounts SET debt_rank=? WHERE account=?',[(rank,account) for rank,account in enumerate(ranked,1)])
+            db.execute('CREATE INDEX ix_debit_rank ON accounts(balance_side,debt_rank,account)')
             ambiguous=db.execute('SELECT COUNT(*) FROM ambiguous_accounts').fetchone()[0]
             db.execute('INSERT INTO metadata VALUES (?)',(datetime.now(timezone.utc).isoformat(),))
             sides=dict(db.execute('SELECT balance_side,COUNT(*) FROM accounts GROUP BY balance_side').fetchall())
@@ -87,7 +96,7 @@ def search(query,page,page_size,path=PATH,position='all'):
     where=' WHERE '+' AND '.join(conditions) if conditions else ''
     with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)) as db:
         columns={row[1] for row in db.execute('PRAGMA table_info(accounts)')}
-        if 'balance_side' not in columns:
+        if not {'balance_side','debt_rank'}.issubset(columns):
             return {'items':[],'total':0,'page':page,'pageSize':page_size,'source':'fintrak',
                     'searchByName':True,'positionFilter':True,'position':position,
                     'prompt':'Refresh the account directory',
@@ -95,12 +104,12 @@ def search(query,page,page_size,path=PATH,position='all'):
         refreshed_at=db.execute('SELECT refreshed_at FROM metadata').fetchone()[0]
         total=db.execute('SELECT COUNT(*) FROM accounts'+where,params).fetchone()[0]
         rows=db.execute('SELECT account,name,customer_code,balance_side FROM accounts'+where+
-                        " ORDER BY CASE WHEN account=? THEN 0 WHEN search_name=? THEN 1 ELSE 2 END,search_name,account LIMIT ? OFFSET ?",
-                        params+[number,' '+normalize(query),page_size,(page-1)*page_size]).fetchall()
+                        " ORDER BY CASE WHEN account=? THEN 0 ELSE 1 END, CASE balance_side WHEN 'debit' THEN 0 WHEN 'credit' THEN 1 ELSE 2 END, debt_rank,search_name,account LIMIT ? OFFSET ?",
+                        params+[number,page_size,(page-1)*page_size]).fetchall()
     items=[{'id':'ft-'+account,'account':account,'name':name,'customerCode':code,
             'source':'fintrak','accountPosition':{'debit':'Debit','credit':'Credit'}.get(side,'Unverified')} for account,name,code,side in rows]
     return {'items':items,'total':total,'page':page,'pageSize':page_size,'source':'fintrak',
-            'searchByName':True,'positionFilter':True,'position':position,'asOf':refreshed_at,
+            'searchByName':True,'positionFilter':True,'position':position,'asOf':refreshed_at,'sort':'highest-debt',
             'mode':'listing' if not query.strip() else 'search'}
 
 

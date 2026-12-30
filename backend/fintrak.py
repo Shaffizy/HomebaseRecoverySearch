@@ -3,6 +3,7 @@ import json
 import os
 import threading
 import time
+from decimal import Decimal
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
@@ -54,7 +55,7 @@ class FintrakClient:
                 raw = response.read(5_000_001)
             if len(raw) > 5_000_000:
                 raise FintrakError('FinTrak response exceeded the supported size.')
-            payload = json.loads(raw)
+            payload = json.loads(raw, parse_float=Decimal)
             if not isinstance(payload, dict) or payload.get('success') is not True or not isinstance(payload.get('data'), list) or not all(isinstance(v, dict) for v in payload['data']):
                 raise FintrakError('FinTrak returned an unsupported response format.')
             return payload if envelope else payload['data']

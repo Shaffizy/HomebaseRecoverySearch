@@ -119,12 +119,12 @@ a {
   width: 224px;
   background: white;
   border-right: 1px solid var(--color-line);
-  padding: 12px 8px;
+  padding: 20px 12px;
 }
 
 .sidebar a {
   display: block;
-  padding: 13px 16px;
+  padding: 12px 16px;
   border-radius: 8px;
   text-decoration: none;
   font-weight: 600;
@@ -142,20 +142,25 @@ main {
   max-width: 1464px;
 }
 
+main:focus-visible {
+  outline: none;
+}
+
 h1, h2, h3, p {
   margin: 0;
 }
 
 h1 {
-  font-size: 28px;
+  font-size: 27px;
   line-height: 1.25;
   font-weight: 700;
   letter-spacing: -.6px;
 }
 
 .page-heading p {
-  color: #666;
+  color: #6b7280;
   margin-top: 8px;
+  line-height: 1.6;
 }
 
 .search-panel {
@@ -164,6 +169,7 @@ h1 {
   background: white;
   border: 1px solid var(--color-line);
   border-radius: 12px;
+  box-shadow: 0 2px 6px rgb(20 26 36 / .025);
 }
 
 form {
@@ -246,6 +252,79 @@ input:focus, select:focus {
   margin-bottom: 16px;
 }
 
+.results-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.results-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.sort-description {
+  color: #7c8490;
+  font-size: 12px;
+}
+
+.account-results {
+  background: white;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  box-shadow: 0 2px 6px rgb(20 26 36 / .025);
+  overflow: hidden;
+}
+
+.account-results .results-heading {
+  padding: 20px 22px 14px;
+  margin: 0;
+  flex-wrap: wrap;
+}
+
+.account-results #result-count:not(:empty) {
+  background: var(--color-paper);
+  border: 1px solid #edf0f2;
+  padding: 5px 10px;
+  border-radius: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-results #request-message {
+  margin: 0;
+  padding: 0 22px 16px;
+  color: #737b87;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.account-results #request-message:empty {
+  padding-bottom: 0;
+}
+
+.account-results .table-scroll {
+  border: 0;
+  border-radius: 0;
+}
+
+.account-results .pagination {
+  margin: 0;
+  padding: 16px 22px;
+  border-top: 1px solid var(--color-line);
+  color: #69717c;
+  font-size: 12px;
+  background: #fdfdfe;
+}
+
+.account-results .pagination button {
+  min-height: 36px;
+  padding: 7px 12px;
+  font-size: 12px;
+}
+
 h2 {
   font-size: 18px;
   font-weight: 600;
@@ -288,20 +367,32 @@ table {
 }
 
 th {
-  padding: 14px 18px;
+  padding: 14px 22px;
   font-size: 12px;
   font-weight: 600;
   color: #666;
-  background: var(--color-linen);
+  background: #f8f9fb;
+  border-top: 1px solid #edf0f2;
+  border-bottom: 1px solid #edf0f2;
 }
 
 td {
-  padding: 16px 18px;
-  border-top: 1px solid var(--color-line);
+  padding: 16px 22px;
+  border-top: 1px solid #edf0f2;
+  line-height: 1.5;
 }
 
 td:first-child {
-  font-weight: 600;
+  font-weight: 500;
+}
+
+td:nth-child(2) {
+  font-variant-numeric: tabular-nums;
+  color: #667080;
+}
+
+tbody tr:hover {
+  background: #fcfcfd;
 }
 
 td:last-child {
@@ -309,20 +400,27 @@ td:last-child {
 }
 
 .record-link {
-  padding: 6px 10px;
-  min-height: 38px;
+  padding: 8px 12px;
+  min-height: 36px;
   color: var(--color-rust);
-  background: white;
-  border: 1px solid var(--color-line);
+  background: #fff5f5;
+  border: 1px solid #fce4e5;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.record-link:hover {
+  background: #fee9ea;
+  border-color: #f8cacc;
 }
 
 /* Debt status */
 .status {
   display: inline-block;
   padding: 5px 9px;
-  border-radius: 6px;
+  border-radius: 20px;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -334,11 +432,13 @@ td:last-child {
 /* Borrower contact dialog */
 dialog {
   width: calc(100% - 32px);
-  max-width: 500px;
-  padding: 24px;
+  max-width: 580px;
+  max-height: calc(100dvh - 48px);
+  padding: 28px;
   border: 1px solid var(--color-line);
   border-radius: 12px;
   color: var(--color-ink);
+  box-shadow: 0 24px 80px rgb(15 23 42 / .18);
 }
 
 dialog::backdrop {
@@ -353,9 +453,12 @@ dialog::backdrop {
 }
 
 .close-button {
-  background: white;
+  background: rgb(255 255 255 / .7);
   font-size: 26px;
   padding: 0 10px;
+  min-width: 38px;
+  min-height: 38px;
+  color: #6b7280;
 }
 
 dl {
@@ -364,7 +467,7 @@ dl {
 
 dl div {
   display: grid;
-  grid-template-columns: 140px 1fr;
+  grid-template-columns: 155px minmax(0,1fr);
   gap: 16px;
   padding: 12px 0;
   border-bottom: 1px solid var(--color-line);
@@ -476,8 +579,16 @@ button:disabled {
 .account-filter {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 18px;
+  gap: 10px;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.account-filter label {
+  margin: 0;
+  color: #737b87;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .account-filter select {
@@ -486,7 +597,11 @@ button:disabled {
   background: white;
   border: 1px solid var(--color-line);
   border-radius: 8px;
-  padding: 10px 14px;
+  width: auto;
+  min-width: 155px;
+  min-height: 38px;
+  padding: 8px 30px 8px 12px;
+  font-size: 13px;
 }
 
 .account-filter[hidden] {
@@ -506,6 +621,13 @@ dialog.balance-nonnegative {
 .status-incomplete {
   background: #fff3cd;
   color: #784b00;
+}
+
+td:first-child .status-incomplete {
+  margin-top: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 500;
 }
 
 .status-complete {
@@ -621,4 +743,51 @@ a.record-link {
 .status-unconfirmed {
   background: var(--color-linen);
   color: var(--color-ink-soft);
+}
+
+/* Compact layouts keep the same cards, controls and typography. */
+@media (max-width: 600px) {
+  .account-results .results-heading {
+    padding: 18px 16px 12px;
+    gap: 16px;
+  }
+
+  .results-summary, .results-controls {
+    width: 100%;
+  }
+
+  .results-controls {
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .account-results #request-message {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .account-results .pagination {
+    padding: 14px 16px;
+    gap: 8px;
+  }
+
+  .search-panel {
+    padding: 18px;
+    margin-top: 22px;
+  }
+
+  dialog {
+    padding: 22px;
+  }
+}
+
+@media (max-width: 400px) {
+  dl div {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .account-filter select {
+    min-width: 135px;
+  }
 }

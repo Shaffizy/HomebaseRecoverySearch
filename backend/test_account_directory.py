@@ -1,5 +1,6 @@
 from pathlib import Path
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -19,6 +20,23 @@ class DirectoryClient:
 
 
 class DirectoryTests(unittest.TestCase):
+    def test_highest_debt_first_uses_exact_decimal_ranking_and_stable_pages(self):
+        class Debtors:
+            def list_accounts(self,*args):
+                balances=['-1','-10000000000000000.01','-10000000000000000.02','-50']
+                return {'totalCount':4,'data':[{'accountNumber':f'{i:010d}','customerCode':f'TEST{i}',
+                    'customerName':f'Fictional Person {i}','accountBalance':value} for i,value in enumerate(balances,1)]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'directory.sqlite3'
+            refresh(Debtors(),path)
+            first=search('',1,2,path,'debit')
+            second=search('',2,2,path,'debit')
+            self.assertEqual([r['account'] for r in first['items']+second['items']],['0000000003','0000000002','0000000004','0000000001'])
+            self.assertEqual(search('Fictional',1,25,path,'debit')['items'][0]['account'],'0000000003')
+            with closing(sqlite3.connect(path)) as db:
+                columns={row[1] for row in db.execute('PRAGMA table_info(accounts)')}
+            self.assertNotIn('accountBalance',columns)
+            self.assertIn('debt_rank',columns)
     def test_name_account_search_and_pagination_need_no_details(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'directory.sqlite3'

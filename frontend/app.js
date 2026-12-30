@@ -88,6 +88,7 @@ async function showDetails(record) {
 }
 
 function renderResults(data) {
+  document.querySelector('#sort-description').hidden = data.sort !== 'highest-debt' || data.position === 'credit';
   document.querySelector('#position-filter').hidden = !data.positionFilter;
   document.querySelector('#position-heading').hidden = !data.positionFilter;
   if (data.position) positionSelect.value = data.position;
