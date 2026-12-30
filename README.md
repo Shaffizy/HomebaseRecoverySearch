@@ -689,3 +689,17 @@ account-list refresh supplied the amounts. Browser checks confirmed the Balance
 column, formatted amounts, alphabetical order and descending balance order;
 default highest-debt sorting was restored afterward. Onsite rollout and snapshot
 refresh still need the command above with the server's valid API key.
+
+## Debit low/high direction correction (latest)
+
+Within the Debit filter, low to high now sorts the magnitude of debt: -10, -100,
+-1000. High to low sorts -1000, -100, -10. Those two options are labelled Debt:
+low to high / Debt: high to low while Debit is selected. Credit and All retain
+normal signed-balance ordering and the Balance wording. Highest debt first remains
+the default. This uses the existing ranks; no account-directory refresh is needed.
+
+Verification: 59 tests discovered, 57 passed and two optional checks skipped.
+A new regression test checks both debt directions. JavaScript syntax passed.
+Live HTTP requests confirmed monotonic amount-owed ordering in both directions.
+Deploy with git pull, stop/start the HomebaseRecoverySearch scheduled task, then
+refresh the browser. No API requests or data-file migration are required by the fix.

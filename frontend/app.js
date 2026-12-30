@@ -93,6 +93,8 @@ function renderResults(data) {
   document.querySelector('#sort-filter').hidden = !data.positionFilter;
   document.querySelector('#balance-heading').hidden = !data.positionFilter;
   if (data.sort) sortSelect.value = data.sort;
+  sortSelect.querySelector('[value="balance-asc"]').textContent = data.position === 'debit' ? 'Debt: low to high' : 'Balance: low to high';
+  sortSelect.querySelector('[value="balance-desc"]').textContent = data.position === 'debit' ? 'Debt: high to low' : 'Balance: high to low';
   document.querySelector('#position-filter').hidden = !data.positionFilter;
   document.querySelector('#position-heading').hidden = !data.positionFilter;
   if (data.position) positionSelect.value = data.position;

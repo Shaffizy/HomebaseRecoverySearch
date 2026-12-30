@@ -92,6 +92,11 @@ def search(query,page,page_size,path=PATH,position='all',sort='highest-debt'):
         'account-asc':'account ASC',
         'account-desc':'account DESC',
     }
+    if position == 'debit':
+        # Debit balances are negative: debt magnitude increases as the signed
+        # balance decreases. Users sort the amount owed, not the minus sign.
+        sorts['balance-asc']='CASE WHEN balance_rank IS NULL THEN 1 ELSE 0 END,balance_rank DESC,account ASC'
+        sorts['balance-desc']='CASE WHEN balance_rank IS NULL THEN 1 ELSE 0 END,balance_rank ASC,account ASC'
     if sort not in sorts:
         raise ValueError('Invalid account sort order.')
     if not path.exists(): return None

@@ -20,6 +20,19 @@ class DirectoryClient:
 
 
 class DirectoryTests(unittest.TestCase):
+    def test_debit_amount_sorts_by_amount_owed_not_signed_balance(self):
+        class Debtors:
+            def list_accounts(self,*args):
+                return {'totalCount':3,'data':[{'accountNumber':f'{i:010d}','customerCode':f'TEST{i}',
+                    'customerName':f'Fictional Person {i}','accountBalance':amount}
+                    for i,amount in enumerate((-1000,-10,-100),1)]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'directory.sqlite3'
+            refresh(Debtors(),path)
+            low=search('',1,25,path,'debit','balance-asc')
+            high=search('',1,25,path,'debit','balance-desc')
+            self.assertEqual([row['balance'] for row in low['items']],['-10','-100','-1000'])
+            self.assertEqual([row['balance'] for row in high['items']],['-1000','-100','-10'])
     def test_highest_debt_first_uses_exact_decimal_ranking_and_stable_pages(self):
         class Debtors:
             def list_accounts(self,*args):
