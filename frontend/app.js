@@ -21,7 +21,7 @@ async function readJson(url, signal) {
   const response = await fetch(url, {signal, cache: 'no-store'});
   if (!response.ok) {
     const problem = await response.json().catch(() => ({}));
-    throw new Error(problem.retryAfter ? `${problem.error} Retry in about ${Math.ceil(problem.retryAfter / 60)} minute(s).` : 'Request failed');
+    throw new Error(problem.retryAfter ? `${problem.error} Retry in about ${Math.ceil(problem.retryAfter / 60)} minute(s).` : typeof problem.error === 'string' ? problem.error : 'Request failed');
   }
   return response.json();
 }
@@ -37,17 +37,18 @@ async function showDetails(record) {
   details.textContent = 'Loading contact information…';
   const completenessNote = document.querySelector('#completeness-note');
   completenessNote.hidden = true;
-  document.querySelector('#borrower-navigation').hidden = false;
-  document.querySelector('#sidebar-comments').href = `/borrowers/${encodeURIComponent(record.id)}/comments`;
+  document.querySelector('#borrower-navigation').hidden = true;
   document.querySelector('#open-history').hidden = true;
   dialog.showModal();
   try {
     const expected = record.customerCode ? `?customerCode=${encodeURIComponent(record.customerCode)}` : '';
     const contact = await readJson(`/api/borrowers/${encodeURIComponent(record.id)}${expected}`, controller.signal);
     if (controller.signal.aborted) return;
+    document.querySelector('#borrower-navigation').hidden = false;
+    document.querySelector('#sidebar-comments').href = `/borrowers/${encodeURIComponent(record.id)}/comments`;
     document.querySelector('#record-title').textContent = contact.name || record.name;
     document.querySelector('#open-history').hidden = false;
-    openActivity(record.id);
+    openActivity(record.id, controller);
     if (contact.balanceTone === 'negative') dialog.classList.add('balance-negative');
     if (contact.balanceTone === 'nonnegative') dialog.classList.add('balance-nonnegative');
     details.replaceChildren();
@@ -84,20 +85,28 @@ async function showDetails(record) {
       details.append(row);
     }
   } catch (error) {
-    if (error.name !== 'AbortError') details.textContent = error.message === 'Request failed' ? 'Unable to load contact information. Close and try again.' : error.message;
+    if (!controller.signal.aborted && detailController === controller && error.name !== 'AbortError') details.textContent = error.message === 'Request failed' ? 'Unable to load contact information. Close and try again.' : error.message;
   }
+}
+
+function updateSortOptions(position, selectedSort = sortSelect.value) {
+  const debit = position === 'debit';
+  const highestDebt = sortSelect.querySelector('[value="highest-debt"]');
+  highestDebt.hidden = !debit;
+  highestDebt.disabled = !debit;
+  sortSelect.value = !debit && selectedSort === 'highest-debt' ? 'name-asc' : selectedSort;
+  sortSelect.querySelector('[value="balance-asc"]').textContent = debit ? 'Debt: low to high' : 'Balance: low to high';
+  sortSelect.querySelector('[value="balance-desc"]').textContent = debit ? 'Debt: high to low' : 'Balance: high to low';
 }
 
 function renderResults(data) {
   resultsTable.classList.toggle('with-balances', Boolean(data.positionFilter));
   document.querySelector('#sort-filter').hidden = !data.positionFilter;
   document.querySelector('#balance-heading').hidden = !data.positionFilter;
-  if (data.sort) sortSelect.value = data.sort;
-  sortSelect.querySelector('[value="balance-asc"]').textContent = data.position === 'debit' ? 'Debt: low to high' : 'Balance: low to high';
-  sortSelect.querySelector('[value="balance-desc"]').textContent = data.position === 'debit' ? 'Debt: high to low' : 'Balance: high to low';
   document.querySelector('#position-filter').hidden = !data.positionFilter;
   document.querySelector('#position-heading').hidden = !data.positionFilter;
   if (data.position) positionSelect.value = data.position;
+  updateSortOptions(positionSelect.value, data.sort || sortSelect.value);
   const live = data.source === 'fintrak';
   const namesAllowed = !live || data.searchByName;
   document.querySelector('label[for="search"]').textContent = namesAllowed ? 'Name or account number' : 'Account number';
@@ -159,6 +168,7 @@ function renderResults(data) {
 }
 
 async function loadPage(page = 1) {
+  updateSortOptions(positionSelect.value);
   listController?.abort();
   const controller = new AbortController();
   listController = controller;
@@ -174,15 +184,15 @@ async function loadPage(page = 1) {
   try {
     const params = new URLSearchParams({q: activeQuery, page, pageSize: 25, position: positionSelect.value, sort: sortSelect.value});
     const data = await readJson(`/api/borrowers?${params}`, controller.signal);
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted || listController !== controller) return;
     currentPage = data.page;
     renderResults(data);
     message.textContent = data.mode === 'listing' && data.message ? data.message : data.source === 'fintrak' && !data.prompt ? (data.mode === 'listing' ? 'Live accounts' : data.searchByName ? 'Account search results' : 'Live account lookup') : '';
     if (data.asOf) message.textContent = `Account positions updated ${new Date(data.asOf).toLocaleString('en-GB', {timeZone: 'Africa/Lagos'})}. View details checks the selected account.`;
   } catch (error) {
-    if (error.name !== 'AbortError') message.textContent = error.message === 'Request failed' ? 'Unable to load borrowers. Check the connection and press Search to retry.' : error.message;
+    if (!controller.signal.aborted && listController === controller && error.name !== 'AbortError') message.textContent = error.message === 'Request failed' ? 'Unable to load borrowers. Check the connection and press Search to retry.' : error.message;
   } finally {
-    if (!controller.signal.aborted) resultsTable.setAttribute('aria-busy', 'false');
+    if (!controller.signal.aborted && listController === controller) resultsTable.setAttribute('aria-busy', 'false');
   }
 }
 
@@ -215,8 +225,8 @@ form.addEventListener('reset', () => {
 });
 previous.addEventListener('click', () => loadPage(currentPage - 1));
 next.addEventListener('click', () => loadPage(currentPage + 1));
-positionSelect.addEventListener('change', () => loadPage(1));
-sortSelect.addEventListener('change', () => loadPage(1));
+positionSelect.addEventListener('change', searchNow);
+sortSelect.addEventListener('change', searchNow);
 document.querySelector('#close-dialog').addEventListener('click', () => dialog.close());
 document.querySelector('#done-dialog').addEventListener('click', () => dialog.close());
 dialog.addEventListener('click', event => {
@@ -231,16 +241,16 @@ dialog.addEventListener('close', () => detailController?.abort());
 loadPage();
 
 // The borrower has a separate comments page, rather than a nested dialog.
-async function openActivity(id) {
+async function openActivity(id, controller = detailController) {
   const link = document.querySelector('#open-history');
   link.href = `/borrowers/${encodeURIComponent(id)}/comments`;
   link.textContent = 'Loading comments…';
   try {
-    const data = await readJson(`/api/borrowers/${encodeURIComponent(id)}/comments`, detailController.signal);
-    if (detailController.signal.aborted || link.getAttribute('href') !== `/borrowers/${encodeURIComponent(id)}/comments`) return;
+    const data = await readJson(`/api/borrowers/${encodeURIComponent(id)}/comments`, controller.signal);
+    if (controller.signal.aborted || detailController !== controller || link.getAttribute('href') !== `/borrowers/${encodeURIComponent(id)}/comments`) return;
     link.textContent = data.total ? `${data.total} ${data.total === 1 ? 'comment' : 'comments'}` : 'No comments yet';
   } catch (error) {
-    if (error.name !== 'AbortError') link.textContent = 'View comments';
+    if (!controller.signal.aborted && detailController === controller && error.name !== 'AbortError') link.textContent = 'View comments';
   }
 }
 

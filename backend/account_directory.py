@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from contextlib import closing
 from pathlib import Path
 from .fintrak import configured_client, FintrakError
-from .balances import balance_tone
+from .balances import balance_tone, balance_value
 from .repository import ROOT, normalize, account_key, like_literal
 
 PATH = ROOT / 'private' / 'account-directory.sqlite3'
@@ -44,19 +44,22 @@ def refresh(client, path=PATH):
                     try:
                         tone=balance_tone(row.get('accountBalance'))
                         side={'negative':'debit','nonnegative':'credit'}.get(tone,'unknown')
-                        amount=Decimal(str(row['accountBalance']).replace(',','')) if tone != 'unknown' else None
+                        amount=balance_value(row.get('accountBalance'))
                         db.execute('INSERT INTO accounts (account,name,customer_code,search_name,balance_side,balance_amount) VALUES (?,?,?,?,?,?)',(account,name,code,' '+normalize(name),side,str(amount) if amount is not None else None))
                         if amount is not None: all_amounts[account]=amount
                         if side == 'debit': debit_amounts[account]=amount
                     except sqlite3.IntegrityError:
-                        previous=db.execute('SELECT name,customer_code FROM accounts WHERE account=?',(account,)).fetchone()
-                        if previous != (name,code):
+                        previous=db.execute('SELECT name,customer_code,balance_amount FROM accounts WHERE account=?',(account,)).fetchone()
+                        if previous[:2] != (name,code):
                             db.execute('DELETE FROM accounts WHERE account=?',(account,))
                             debit_amounts.pop(account,None)
                             all_amounts.pop(account,None)
                             db.execute('INSERT INTO ambiguous_accounts VALUES (?)',(account,))
                             stored-=1
                             continue
+                        previous_amount = Decimal(previous[2]) if previous[2] is not None else None
+                        if previous_amount != amount:
+                            raise FintrakError('The API returned conflicting balances for duplicate account rows. Retry the directory refresh later.') from None
                         duplicates+=1
                         continue
                     stored+=1
@@ -99,6 +102,8 @@ def search(query,page,page_size,path=PATH,position='all',sort='highest-debt'):
         sorts['balance-desc']='CASE WHEN balance_rank IS NULL THEN 1 ELSE 0 END,balance_rank ASC,account ASC'
     if sort not in sorts:
         raise ValueError('Invalid account sort order.')
+    if sort == 'highest-debt' and position != 'debit':
+        sort = 'name-asc'
     if not path.exists(): return None
     tokens=list(dict.fromkeys(normalize(query).split()))
     number=account_key(query)
@@ -120,6 +125,7 @@ def search(query,page,page_size,path=PATH,position='all',sort='highest-debt'):
         if not {'balance_side','debt_rank','balance_amount','balance_rank'}.issubset(columns):
             return {'items':[],'total':0,'page':page,'pageSize':page_size,'source':'fintrak',
                     'searchByName':True,'positionFilter':True,'position':position,
+                    'sort':sort,
                     'prompt':'Refresh the account directory',
                     'message':'Run Enable-ApiMode.ps1 on the server to load the new API balance information.'}
         refreshed_at=db.execute('SELECT refreshed_at FROM metadata').fetchone()[0]

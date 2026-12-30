@@ -20,6 +20,31 @@ class DirectoryClient:
 
 
 class DirectoryTests(unittest.TestCase):
+    def test_highest_debt_is_only_effective_for_debit_accounts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'directory.sqlite3'
+            refresh(DirectoryClient(),path)
+            debit=search('',1,25,path,'debit','highest-debt')
+            self.assertEqual(debit['sort'],'highest-debt')
+            for position in ('credit','all'):
+                result=search('',1,25,path,position,'highest-debt')
+                expected=search('',1,25,path,position,'name-asc')
+                self.assertEqual(result['sort'],'name-asc')
+                self.assertEqual(result['items'],expected['items'])
+
+    def test_conflicting_duplicate_balances_preserve_previous_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'directory.sqlite3'
+            refresh(DirectoryClient(),path)
+            class ConflictingBalance(DirectoryClient):
+                def list_accounts(self,*args):
+                    payload=super().list_accounts(*args)
+                    duplicate=dict(payload['data'][0],accountBalance=-999)
+                    payload['data'].append(duplicate)
+                    payload['totalCount']=4
+                    return payload
+            with self.assertRaises(FintrakError): refresh(ConflictingBalance(),path)
+            self.assertEqual(search('0000000001',1,25,path,'all')['items'][0]['balance'],'-100')
     def test_debit_amount_sorts_by_amount_owed_not_signed_balance(self):
         class Debtors:
             def list_accounts(self,*args):

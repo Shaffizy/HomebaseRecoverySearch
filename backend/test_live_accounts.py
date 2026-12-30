@@ -143,21 +143,48 @@ class LiveAccountTests(unittest.TestCase):
         self.assertEqual(identity(a),identity(b))
         self.assertNotEqual(identity(a),identity(a|{'source':'spreadsheet'}))
 
-    def test_api_only_lists_live_accounts_but_has_no_imported_name_search_or_old_details(self):
+    def test_api_only_without_directory_requires_refresh_without_api_requests(self):
+        from unittest.mock import patch
         repo=AccountLookupRepository(service=self.service,directory_path=None)
-        listing=repo.search('',2,25)
-        self.assertEqual(listing['page'],2)
-        self.assertEqual(listing['total'],51)
-        self.assertEqual(listing['items'][0]['account'],'0000000123')
-        self.assertNotIn('privateField',listing['items'][0])
-        for query in ('Fictional Customer',):
-            data=repo.search(query,1,25)
-            self.assertEqual(data['total'],0)
-            self.assertEqual(data['items'],[])
-            self.assertIn('prompt',data)
+        with patch.object(self.service,'listing',side_effect=AssertionError('No raw API fallback')), patch.object(self.service,'lookup',side_effect=AssertionError('No per-account search lookups')):
+            for query in ('','Fictional Customer','0000000123'):
+                for position in ('debit','credit','all'):
+                    data=repo.search(query,2,25,position)
+                    self.assertEqual(data['page'],2)
+                    self.assertEqual(data['total'],0)
+                    self.assertEqual(data['items'],[])
+                    self.assertEqual(data['source'],'fintrak')
+                    self.assertEqual(data['position'],position)
+                    self.assertTrue(data['positionFilter'])
+                    self.assertTrue(data['searchByName'])
+                    self.assertEqual(data['sort'],'highest-debt' if position=='debit' else 'name-asc')
+                    self.assertIn('Enable-ApiMode.ps1',data['message'])
+                    self.assertIn('Refresh',data['prompt'])
         self.assertIsNone(repo.get('old-spreadsheet-record'))
         self.assertEqual(self.client.calls,[])
-        self.assertEqual(repo.search('0000000123',1,25)['total'],1)
+
+    def test_missing_and_unavailable_directory_preserve_requested_controls(self):
+        from pathlib import Path
+        import sqlite3
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            repo=AccountLookupRepository(service=self.service,directory_path=Path(tmp)/'missing.sqlite3')
+            missing=repo.search('',1,25,'credit','balance-desc')
+            self.assertEqual(missing['sort'],'balance-desc')
+            self.assertEqual(missing['position'],'credit')
+            self.assertIn('prompt',missing)
+            with patch('backend.live_accounts.search_directory',side_effect=sqlite3.OperationalError('Invalid directory schema')), patch.object(self.service,'listing',side_effect=AssertionError('No raw API fallback')):
+                unavailable=repo.search('Fictional',1,25,'all','name-desc')
+                self.assertEqual(unavailable['sort'],'name-desc')
+                self.assertEqual(unavailable['position'],'all')
+                self.assertIn('prompt',unavailable)
+            self.assertEqual(self.client.calls,[])
+
+    def test_missing_directory_still_rejects_invalid_controls(self):
+        repo=AccountLookupRepository(service=self.service,directory_path=None)
+        with self.assertRaises(ValueError): repo.search('',1,25,'invalid','name-asc')
+        with self.assertRaises(ValueError): repo.search('',1,25,'debit','invalid')
 
     def test_listing_omits_unnamed_records_and_rejects_invalid_identifiers(self):
         self.client.list_accounts=lambda *args: {'data':[{'customerName':'','accountNumber':'999'}], 'totalCount':1}

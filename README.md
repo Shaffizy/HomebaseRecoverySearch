@@ -703,3 +703,44 @@ A new regression test checks both debt directions. JavaScript syntax passed.
 Live HTTP requests confirmed monotonic amount-owed ordering in both directions.
 Deploy with git pull, stop/start the HomebaseRecoverySearch scheduled task, then
 refresh the browser. No API requests or data-file migration are required by the fix.
+
+## Debtor-only Highest debt option and related corrections (latest)
+
+Highest debt first is available only when Show is Debit. Credit and All hide and
+disable that option. If it was selected when leaving Debit, both the UI and backend
+normalize it to Name A-Z, including direct requests carrying the old combination.
+Returning to Debit makes the option available again while retaining any other
+valid sort the user chose. Initial page load still defaults to Debit/highest debt.
+Debit amount low/high retains its corrected amount-owed interpretation; Credit
+and All balance sorts retain signed numeric ordering.
+
+Related corrections from the filter/sort review:
+- Control changes cancel a pending typing debounce and use the visible search text.
+- Obsolete failed requests cannot overwrite newer results or modal/comment content.
+- Account identity-mismatch refresh guidance is shown, and comment navigation is
+  exposed only after the selected account/customer identity check succeeds.
+- An absent, unreadable or invalid account directory shows the refresh instruction
+  with the current controls; it never silently substitutes unfiltered API rows or
+  starts account lookups while searching.
+- Finite numeric Decimal/scientific representations retain their correct sign;
+  booleans, nonfinite and invalid values remain unknown. Detail colour checks use
+  the original numeric value rather than an intermediate display string.
+- A duplicate API account with conflicting balances now cancels directory refresh
+  and preserves the previous complete snapshot rather than arbitrarily taking
+  the first balance. Conflicting customer identities retain their review handling.
+
+Verification: 65 Python tests discovered, 63 passed and two optional checks skipped;
+three frontend interaction tests passed with `node --test frontend/app.test.cjs`.
+JavaScript syntax checks passed. New coverage includes non-Debit sort normalization,
+missing/corrupt directories, conflicting balances, numeric representation edge
+cases, rapid typing plus control changes, obsolete network errors and safe identity
+mismatch messages. Browser checks passed for Debit/Credit/All option visibility,
+effective sort selection, retained typed query across a filter change and returning
+to the default highest-debt view. These checks used the existing private directory;
+no bank API calls or customer/comment database edits were needed.
+
+Deploy by pulling main and restarting the existing HomebaseRecoverySearch scheduled
+task, then refresh the browser. No schema change or directory refresh is required
+for these fixes. The bank-response validation corrections apply on subsequent
+ordinary detail requests and the next explicit directory refresh. Onsite rollout
+still needs to be performed on HMB-APPSVR.

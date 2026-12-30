@@ -2,6 +2,7 @@
 import re
 import threading
 import time
+import sqlite3
 from .fintrak import configured_client, FintrakError
 from .repository import completeness
 from .balances import balance_tone
@@ -39,7 +40,8 @@ def merge_api_fields(customer, account, casa, summary=None):
         merged[key] = clean(casa.get(field)) or clean(account.get(field))
         if merged[key]: sources[key] = 'CASA API' if clean(casa.get(field)) else 'Account lookup API'
     merged['apiFieldSources'] = sources
-    merged['balanceTone'] = balance_tone(merged['balance'])
+    raw_balance = casa.get('Balance') if clean(casa.get('Balance')) else account.get('Balance')
+    merged['balanceTone'] = balance_tone(raw_balance)
     return merged
 
 
@@ -196,25 +198,28 @@ class AccountLookupRepository:
         self.directory_path = directory_path
 
     def search(self, query, page, page_size, position='debit',sort='highest-debt'):
-        if self.local is None and self.directory_path is not None:
-            result = search_directory(query,page,page_size,self.directory_path,position,sort)
-            if result is not None:
-                return result
-        if not query.strip() and self.local is None:
-            result = self.service.listing(page, page_size)
-            result['searchByName'] = self.directory_path is not None and self.directory_path.exists()
-            if result['searchByName']:
-                from .account_directory import ambiguous_accounts
-                conflicts = ambiguous_accounts(self.directory_path)
-                for item in result['items']:
-                    if item['account'] in conflicts:
-                        item['viewDisabled'] = True
-                        item['detailWarning'] = 'This account has conflicting customer identities. IT review is required.'
-            return result
-        if query.strip() and self.local is None and self.directory_path is not None:
-            result = search_directory(query,page,page_size,self.directory_path)
-            if result is not None:
-                return result
+        if self.local is None:
+            if position not in ('debit','credit','all'):
+                raise ValueError('Choose Debit, Credit or All.')
+            if sort not in ('highest-debt','name-asc','name-desc','balance-asc','balance-desc','account-asc','account-desc'):
+                raise ValueError('Invalid account sort order.')
+            if sort == 'highest-debt' and position != 'debit':
+                sort = 'name-asc'
+            if self.directory_path is not None:
+                try:
+                    result = search_directory(query,page,page_size,self.directory_path,position,sort)
+                except (OSError,sqlite3.DatabaseError):
+                    result = None
+                if result is not None:
+                    return result
+            # A raw API page cannot honour global filtering, ordering or name
+            # search. Do not silently replace verified directory results with
+            # unfiltered rows or trigger individual lookups during a search.
+            return {'items': [], 'total': 0, 'page': page, 'pageSize': page_size,
+                    'source': 'fintrak', 'prompt': 'Refresh the account directory',
+                    'message': 'Run Enable-ApiMode.ps1 on the server to prepare the account list, filters and search.',
+                    'positionFilter': True, 'position': position, 'sort': sort,
+                    'searchByName': True}
         account = re.sub(r'[\s-]', '', query)
         if account and re.fullmatch(r'[0-9]+', account):
             if len(account) > 50:
@@ -224,11 +229,7 @@ class AccountLookupRepository:
             if record and page == 1:
                 items.append({k: record[k] for k in ('id','name','account','status','source','customerCode')})
             return {'items':items,'total':int(record is not None),'page':page,'pageSize':page_size,'source':'fintrak'}
-        if self.local is not None:
-            return self.local.search(query,page,page_size)
-        return {'items': [], 'total': 0, 'page': page, 'pageSize': page_size,
-                'source': 'fintrak', 'prompt': 'Search by account number',
-                'message': 'Enter the complete account number, including leading zeros.'}
+        return self.local.search(query,page,page_size)
 
     def get(self, record_id):
         if record_id.startswith('ft-'):
