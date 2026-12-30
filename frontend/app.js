@@ -10,6 +10,7 @@ const previous = document.querySelector('#previous-page');
 const next = document.querySelector('#next-page');
 const pageLabel = document.querySelector('#page-label');
 const positionSelect = document.querySelector('#account-position');
+const sortSelect = document.querySelector('#account-sort');
 let currentPage = 1;
 let activeQuery = '';
 let listController;
@@ -88,7 +89,10 @@ async function showDetails(record) {
 }
 
 function renderResults(data) {
-  document.querySelector('#sort-description').hidden = data.sort !== 'highest-debt' || data.position === 'credit';
+  resultsTable.classList.toggle('with-balances', Boolean(data.positionFilter));
+  document.querySelector('#sort-filter').hidden = !data.positionFilter;
+  document.querySelector('#balance-heading').hidden = !data.positionFilter;
+  if (data.sort) sortSelect.value = data.sort;
   document.querySelector('#position-filter').hidden = !data.positionFilter;
   document.querySelector('#position-heading').hidden = !data.positionFilter;
   if (data.position) positionSelect.value = data.position;
@@ -131,6 +135,13 @@ function renderResults(data) {
       cell.append(indicator);
       row.append(cell);
     }
+    if (data.positionFilter) {
+      const cell = document.createElement('td');
+      cell.className = `balance-cell ${record.accountPosition === 'Debit' ? 'balance-debit' : record.accountPosition === 'Credit' ? 'balance-credit' : ''}`;
+      cell.textContent = record.balanceDisplay ?? 'Not supplied';
+      if (record.balance !== null && record.balance !== undefined) cell.title = `Exact balance: ${record.balance}`;
+      row.append(cell);
+    }
     const actionCell = document.createElement('td');
     const view = document.createElement('button');
     view.type = 'button';
@@ -159,7 +170,7 @@ async function loadPage(page = 1) {
   message.textContent = 'Searching…';
   resultsTable.setAttribute('aria-busy', 'true');
   try {
-    const params = new URLSearchParams({q: activeQuery, page, pageSize: 25, position: positionSelect.value});
+    const params = new URLSearchParams({q: activeQuery, page, pageSize: 25, position: positionSelect.value, sort: sortSelect.value});
     const data = await readJson(`/api/borrowers?${params}`, controller.signal);
     if (controller.signal.aborted) return;
     currentPage = data.page;
@@ -203,6 +214,7 @@ form.addEventListener('reset', () => {
 previous.addEventListener('click', () => loadPage(currentPage - 1));
 next.addEventListener('click', () => loadPage(currentPage + 1));
 positionSelect.addEventListener('change', () => loadPage(1));
+sortSelect.addEventListener('change', () => loadPage(1));
 document.querySelector('#close-dialog').addEventListener('click', () => dialog.close());
 document.querySelector('#done-dialog').addEventListener('click', () => dialog.close());
 dialog.addEventListener('click', event => {

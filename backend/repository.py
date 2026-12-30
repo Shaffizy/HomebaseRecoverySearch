@@ -47,7 +47,7 @@ def completeness(record):
 
 
 class BorrowerRepository(Protocol):
-    def search(self, query: str, page: int, page_size: int, position: str = 'all') -> dict: ...
+    def search(self, query: str, page: int, page_size: int, position: str = 'all', sort: str = 'highest-debt') -> dict: ...
     def get(self, record_id: str) -> dict | None: ...
 
 
@@ -63,7 +63,7 @@ class SqlRepository:
             return pyodbc.connect(self.connection_string, timeout=5)
         return sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True, timeout=5)
 
-    def search(self, query, page, page_size, position='all'):
+    def search(self, query, page, page_size, position='all',sort='highest-debt'):
         name = normalize(query)
         tokens = list(dict.fromkeys(name.split()))
         account = account_key(query)

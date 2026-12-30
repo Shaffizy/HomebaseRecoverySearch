@@ -195,9 +195,9 @@ class AccountLookupRepository:
         self.service = service
         self.directory_path = directory_path
 
-    def search(self, query, page, page_size, position='debit'):
+    def search(self, query, page, page_size, position='debit',sort='highest-debt'):
         if self.local is None and self.directory_path is not None:
-            result = search_directory(query,page,page_size,self.directory_path,position)
+            result = search_directory(query,page,page_size,self.directory_path,position,sort)
             if result is not None:
                 return result
         if not query.strip() and self.local is None:

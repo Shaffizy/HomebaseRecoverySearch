@@ -37,6 +37,7 @@ class DirectoryTests(unittest.TestCase):
                 columns={row[1] for row in db.execute('PRAGMA table_info(accounts)')}
             self.assertNotIn('accountBalance',columns)
             self.assertIn('debt_rank',columns)
+            self.assertIn('balance_amount',columns)
     def test_name_account_search_and_pagination_need_no_details(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'directory.sqlite3'
@@ -51,7 +52,7 @@ class DirectoryTests(unittest.TestCase):
             self.assertEqual(repository.search('Ada',1,1,'all')['total'],3)
             self.assertEqual(len(repository.search('Ada',2,1,'all')['items']),1)
 
-    def test_debit_default_credit_zero_and_hidden_figures(self):
+    def test_debit_default_credit_zero_and_formatted_balances(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'directory.sqlite3'
             refresh(DirectoryClient(),path)
@@ -60,14 +61,37 @@ class DirectoryTests(unittest.TestCase):
             debit=repository.search('',1,25)
             self.assertEqual(debit['total'],1)
             self.assertEqual(debit['items'][0]['accountPosition'],'Debit')
+            self.assertEqual(debit['items'][0]['balanceDisplay'],'-100.00')
+            self.assertEqual(debit['items'][0]['balance'],'-100')
             credit=repository.search('',1,25,'credit')
             self.assertEqual(credit['total'],2)
             self.assertTrue(all(row['accountPosition']=='Credit' for row in credit['items']))
             self.assertEqual(repository.search('',1,25,'all')['total'],3)
             for row in debit['items']+credit['items']:
-                self.assertNotIn('balance',row)
+                self.assertIn('balance',row)
+                self.assertIsInstance(row['balanceDisplay'],str)
                 self.assertNotIn('accountBalance',row)
             with self.assertRaises(ValueError): repository.search('',1,25,'invalid')
+
+    def test_sort_options_and_formatted_zero_remain_stable_across_pages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'directory.sqlite3'
+            refresh(DirectoryClient(),path)
+            expectations={
+                'name-asc':['0000000001','0000000003','0000000002'],
+                'name-desc':['0000000002','0000000003','0000000001'],
+                'balance-asc':['0000000001','0000000002','0000000003'],
+                'balance-desc':['0000000003','0000000002','0000000001'],
+                'account-asc':['0000000001','0000000002','0000000003'],
+                'account-desc':['0000000003','0000000002','0000000001'],
+            }
+            for sort,expected in expectations.items():
+                first=search('',1,2,path,'all',sort)
+                second=search('',2,2,path,'all',sort)
+                self.assertEqual([r['account'] for r in first['items']+second['items']],expected)
+            zero=search('0000000002',1,25,path,'all')['items'][0]
+            self.assertEqual(zero['balanceDisplay'],'0.00')
+            with self.assertRaises(ValueError): search('',1,25,path,'all','name;DROP TABLE accounts')
 
     def test_missing_balance_is_unverified_in_all_and_not_assumed_credit(self):
         class Missing(DirectoryClient):

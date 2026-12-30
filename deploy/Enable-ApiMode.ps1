@@ -4,7 +4,8 @@ $ProjectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $Task = Get-ScheduledTask -TaskName HomebaseRecoverySearch -ErrorAction Stop
 Push-Location $ProjectRoot
 try {
-    # Only identifier/name pages are downloaded. No CASA/customer detail calls.
+    # Only account-list pages are downloaded, including their supplied balances.
+    # No CASA/customer detail calls are made during directory preparation.
     Write-Host 'Preparing name/account search from the API account list. This runs once and may take a little time.'
     & '.\.venv\Scripts\python.exe' -m backend.account_directory
     if ($LASTEXITCODE -ne 0) { throw 'API directory refresh failed. The previous data source is unchanged. Check the API key/network or the displayed cooldown.' }

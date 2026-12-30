@@ -2,7 +2,7 @@
 
 Current workflow: the API account list supplies a private searchable directory.
 The table opens on Debit accounts by default, ordered highest debt first, with Credit and All filters, and
-shows Debit/Credit labels rather than balance figures. Search works by name or
+shows Debit/Credit labels and formatted balance figures. Search works by name or
 account number within the selected filter. Customer/CASA details load only on
 View details; negative balances tint that dialog red, zero/positive green, and
 missing/invalid balances remain neutral. The table shows the directory update time.
@@ -642,3 +642,50 @@ on two Debit pages and no numeric balance fields in the table response. Browser
 visual review confirmed the updated cards, compact filter, typography/table layout
 and Highest debt first indicator at the available compact viewport. Server rollout
 remains the pull/refresh command above; no company-server process was changed here.
+
+## Balance column and sort controls (latest)
+
+The table now displays the accountBalance already returned by /api/fintrak/accounts.
+No CASA/customer request is added to populate table amounts. Directory refresh now
+retains an exact decimal balance string in the private SQLite snapshot, plus the
+existing sign classification and sort ranks. Table JSON returns balance and a
+formatted balanceDisplay (thousands separators, two decimal places). Zero is shown
+as 0.00; unavailable amounts show Not supplied. The exact supplied decimal string
+is available in the cell tooltip. No currency symbol is invented because the list
+response does not identify currency. Detailed account/currency information remains
+available through View details. All customer data and the balance snapshot remain
+private and ignored by Git.
+
+Sort choices are Highest debt first (default), Name A-Z, Name Z-A, Balance low to
+high, Balance high to low, Account number ascending and Account number descending.
+The sort is an allowlisted server-side parameter, applied before pagination and
+combined with the active name/account query and Debit/Credit/All filter. Unknown
+balances sort last in either balance direction. Exact Decimal ranks avoid float
+precision errors; balance sorting uses the signed balance, so negative amounts
+come before zero/positive amounts in ascending order. Highest debt first preserves
+the requested most-negative-first Debit ordering. Sort and filter changes start at
+page 1; Clear clears the text query while keeping the selected controls.
+
+The compact sort selector shares styling/alignment with the account filter. The
+Balance column is right-aligned with tabular digits and Debit/Credit colours.
+Wider financial tables scroll within their card on compact screens so names,
+account numbers and amounts remain readable. Homebase branding and click-only
+contact retrieval are preserved. The visible timestamp applies to the stored
+balances too; they are not an automatic real-time feed.
+
+Refresh the existing server snapshot once after pulling this schema update:
+
+```powershell
+Set-Location C:\Apps\HomebaseRecoverySearch
+git pull --ff-only origin main
+.\deploy\Enable-ApiMode.ps1
+```
+
+Verification: 58 tests discovered, 56 passed and two optional checks skipped.
+Tests cover all six selectable ascending/descending sorts across pages, default
+highest debt, signed balances, zero formatting, missing values, query/filter
+composition and rejecting invalid sort strings. JavaScript syntax passed. A live
+account-list refresh supplied the amounts. Browser checks confirmed the Balance
+column, formatted amounts, alphabetical order and descending balance order;
+default highest-debt sorting was restored afterward. Onsite rollout and snapshot
+refresh still need the command above with the server's valid API key.

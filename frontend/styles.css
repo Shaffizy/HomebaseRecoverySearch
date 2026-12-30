@@ -608,6 +608,32 @@ button:disabled {
   display: none;
 }
 
+.sort-filter select {
+  min-width: 190px;
+}
+
+.balance-cell, #balance-heading {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.with-balances table {
+  min-width: 860px;
+}
+
+.with-balances th:first-child, .with-balances td:first-child {
+  width: 34%;
+}
+
+.balance-debit {
+  color: var(--color-wine);
+}
+
+.balance-credit {
+  color: var(--color-moss);
+}
+
 dialog.balance-negative {
   background: #fff1f2;
   border-left: 6px solid #dc2626;
@@ -759,6 +785,15 @@ a.record-link {
   .results-controls {
     justify-content: space-between;
     gap: 12px;
+  }
+
+  .results-controls .account-filter {
+    flex: 1 1 180px;
+  }
+
+  .results-controls .account-filter select {
+    flex: 1;
+    min-width: 0;
   }
 
   .account-results #request-message {
